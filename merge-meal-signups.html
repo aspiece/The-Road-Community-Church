@@ -229,7 +229,6 @@
       });
     }
 
-    const signupsP = loadSignups();
     // Dynamically generate all Sundays from 2025-09-07 to 2027-12-26
     const DATES = (() => {
       const start = new Date("2025-09-07T00:00:00");
@@ -259,7 +258,10 @@
       <h1>MERGE Youth Group — Sunday Meal Sign-Ups</h1>
       <p>Sign up to provide a Sunday meal for the youth group. To change or cancel a signup, use the private link in your confirmation email.</p>
       <p>Select an available Sunday to sign up.</p>
-      <div id="err" class="err"></div>
+      <p><a href="https://script.google.com/macros/s/AKfycbwm--s3Aa2t9gWW07J8bU4ACvU9bozMeA4C4iKV-XUyLvu2E-FSqA4THg-l1TtrFns6Wg/exec">Open the direct signup form</a></p>
+      <p id="availability-status" class="meta" role="status"></p>
+      <div id="err" class="err" role="alert"></div>
+      <button id="retry-signups" class="btn" type="button" hidden>Retry loading dates</button>
       <div id="debug" class="meta"></div>
     </header>
 
@@ -373,21 +375,44 @@
     }
 
     let requestNumber = 0;
-    function showSignups(request) {
+    const availabilityStatus = document.getElementById('availability-status');
+    const retrySignups = document.getElementById('retry-signups');
+    const grid = document.getElementById('grid');
+    async function showSignups() {
       const currentRequest = ++requestNumber;
-      request.then(signups => {
+      retrySignups.hidden = true;
+      availabilityStatus.textContent = 'Checking which Sundays are open…';
+      grid.setAttribute('aria-busy', 'true');
+      grid.textContent = '';
+      document.getElementById('debug').textContent = '';
+      setError('');
+      try {
+        let signups;
+        try {
+          signups = await loadSignups();
+        } catch (error) {
+          if (currentRequest !== requestNumber) return;
+          availabilityStatus.textContent = 'Still checking availability. Trying once more…';
+          await new Promise(resolve => setTimeout(resolve, 750));
+          if (currentRequest !== requestNumber) return;
+          signups = await loadSignups();
+        }
         if (currentRequest !== requestNumber) return;
-        setError('');
         renderGrid(signups);
-      }).catch(err => {
+        availabilityStatus.textContent = 'Sunday availability loaded.';
+      } catch (error) {
         if (currentRequest !== requestNumber) return;
-        console.error(err);
-        document.getElementById('grid').textContent = '';
-        document.getElementById('debug').textContent = '';
-        setError('Cannot load availability. Please reload this page.');
-      });
+        console.error(error);
+        availabilityStatus.textContent = '';
+        setError('We couldn’t check which Sundays are open. Try again or open the direct signup form above.');
+        retrySignups.hidden = false;
+      } finally {
+        if (currentRequest === requestNumber) grid.setAttribute('aria-busy', 'false');
+      }
     }
-    showSignups(signupsP);
+
+    retrySignups.addEventListener('click', showSignups);
+    showSignups();
     let popupTimer;
     document.getElementById('grid').addEventListener('click', event => {
       const link = event.target.closest('a.signup-link');
@@ -400,12 +425,12 @@
       popupTimer = setInterval(() => {
         if (popup.closed) {
           clearInterval(popupTimer);
-          showSignups(loadSignups());
+          showSignups();
         }
       }, 1000);
     });
     window.addEventListener('pageshow', event => {
-      if (event.persisted) showSignups(loadSignups());
+      if (event.persisted) showSignups();
     });
   </script>
 
