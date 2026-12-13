@@ -207,26 +207,30 @@
     });
 
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwm--s3Aa2t9gWW07J8bU4ACvU9bozMeA4C4iKV-XUyLvu2E-FSqA4THg-l1TtrFns6Wg/exec";
-    function loadSignups() {
-      return new Promise((resolve, reject) => {
-        const cb = 'cb_' + Math.random().toString(36).slice(2);
-        const s = document.createElement('script');
-        const timer = setTimeout(() => fail(new Error('Signup request timed out')), 15000);
-        function cleanup() { clearTimeout(timer); delete window[cb]; s.remove(); }
-        function fail(error) { cleanup(); reject(error); }
-        window[cb] = data => {
-          cleanup();
-          if (!Array.isArray(data) || !data.every(row => row &&
-              typeof row.date_iso === 'string' && typeof row.first_name === 'string')) {
-            reject(new Error('Unexpected signup data'));
-            return;
-          }
-          resolve(data);
-        };
-        s.src = SCRIPT_URL + '?action=list&callback=' + cb + '&_ts=' + Date.now();
-        s.onerror = () => fail(new Error('Signup request failed'));
-        document.head.appendChild(s);
-      });
+    async function loadSignups() {
+      // This is a public read. Never send a visitor's Google session cookies,
+      // including when Apps Script redirects to its content host.
+      const url = new URL(SCRIPT_URL);
+      url.searchParams.set('action', 'list');
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      try {
+        const response = await fetch(url, {
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'no-store',
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error('Signup request failed');
+        const data = await response.json();
+        if (!Array.isArray(data) || !data.every(row => row &&
+            typeof row.date_iso === 'string' && typeof row.first_name === 'string')) {
+          throw new Error('Unexpected signup data');
+        }
+        return data;
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
     // Dynamically generate all Sundays from 2025-09-07 to 2027-12-26
