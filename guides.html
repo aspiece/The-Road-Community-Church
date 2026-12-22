@@ -22,6 +22,14 @@
     .guides-search input { width:100%; padding:14px 18px; border:1px solid #ccc; border-radius:30px; font:inherit; background:#fff; }
     .guides-note { text-align:center; color:#666; font-size:.9rem; margin:28px auto 0; max-width:760px; line-height:1.6; }
     #no-results { display:none; text-align:center; color:#555; }
+    .guides-anchors { display:flex; justify-content:center; flex-wrap:wrap; gap:12px 28px; margin:0 auto 34px; font-weight:700; }
+    .section-title { max-width:760px; margin:0 auto 22px; text-align:center; font-size:1.6rem; font-weight:400; }
+    .section-title::after { content:""; display:block; width:52px; height:3px; margin:16px auto 0; background:#e75f28; }
+    .event-list { display:grid; gap:18px; max-width:760px; margin:0 auto 52px; }
+    .event-card { background:#fff; box-shadow:0 6px 0 #ddd; border-left:4px solid #e75f28; padding:20px 24px; }
+    .event-card h3 { margin:0 0 8px; font-size:1.1rem; }
+    .event-card p { margin:0 0 10px; color:#555; line-height:1.55; }
+    .event-card a { font-weight:700; }
   </style>
 </head>
 <body>
@@ -42,6 +50,22 @@
       <h1>G.U.I.D.E.S</h1>
       <p>Recent posts from our women's ministry group, open to everyone. No Facebook account needed. Bible studies, retreats, service projects, and fellowship through Christ.</p>
     </div>
+    <nav class="guides-anchors" aria-label="On this page">
+      <a href="#posts">Posts</a>
+      <a href="#past-events">Past Events</a>
+      <a href="https://www.facebook.com/groups/650360349357613/" target="_blank" rel="noopener">Facebook Group</a>
+    </nav>
+    <section id="past-events" aria-labelledby="past-events-title">
+      <h2 class="section-title" id="past-events-title">Past Events</h2>
+      <div class="event-list">
+        <article class="event-card"><h3>November Second Saturday Sisters Supper</h3><p>November 14, 2026 at 6:00 PM &middot; Fenton, MI</p><a href="https://www.facebook.com/events/1765020604716849/" target="_blank" rel="noopener">View event on Facebook</a></article>
+        <article class="event-card"><h3>September Second Saturday Sisters S&#x27;mores</h3><p>September 12, 2026 at 7:00 PM &middot; Fenton, MI</p><a href="https://www.facebook.com/events/1468189588471190/" target="_blank" rel="noopener">View event on Facebook</a></article>
+        <article class="event-card"><h3>June Second Saturday Sisters Supper</h3><p>June 13, 2026 at 6:00 PM &middot; Fenton, MI</p><a href="https://www.facebook.com/events/1513219163693248/" target="_blank" rel="noopener">View event on Facebook</a></article>
+        <article class="event-card"><h3>March Second Saturday Sisters Supper at Sandy&#x27;s house</h3><p>March 14, 2026 at 6:00 PM &middot; Holly, MI</p><a href="https://www.facebook.com/events/1981702169412213/" target="_blank" rel="noopener">View event on Facebook</a></article>
+        <article class="event-card"><h3>Third Saturday Sisters Supper: February</h3><p>February 21, 2026 at 6:00 PM &middot; Fenton, MI</p><a href="https://www.facebook.com/events/1409231630723000/" target="_blank" rel="noopener">View event on Facebook</a></article>
+      </div>
+    </section>
+    <h2 class="section-title" id="posts">Recent Posts</h2>
     <div class="guides-search">
       <input id="search" type="search" placeholder="Search posts..." aria-label="Search G.U.I.D.E.S posts">
     </div>
