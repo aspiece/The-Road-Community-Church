@@ -52,6 +52,23 @@
       margin-bottom: 12px
     }
 
+    .meal-signup-heading {
+      margin: 0 0 18px;
+      text-align: center;
+      font-size: clamp(2rem, 4vw, 2.5rem);
+      font-weight: 400;
+      color: var(--ink)
+    }
+
+    .meal-signup-heading::after {
+      content: "";
+      display: block;
+      width: 52px;
+      height: 3px;
+      margin: 18px auto 0;
+      background: #e75f28
+    }
+
     .app-actions {
       display: flex;
       justify-content: flex-end;
@@ -253,6 +270,7 @@
 
 <body>
   <main class="container">
+    <h1 class="meal-signup-heading">Meal Sign-Up</h1>
     <div class="app-actions">
       <button class="btn" type="button" id="install-app" aria-describedby="install-help">Install app</button>
       <p id="install-help" class="meta install-help" role="status" aria-live="polite"></p>
