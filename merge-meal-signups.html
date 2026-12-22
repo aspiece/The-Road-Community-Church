@@ -42,7 +42,7 @@
     .container {
       max-width: 1000px;
       margin: 0 auto;
-      padding: 24px
+      padding: 8px 24px 24px
     }
 
     .header {
@@ -254,22 +254,15 @@
 <body>
   <main class="container">
     <div class="app-actions">
-      <a href="./">Home</a>
-      <a href="guides.html">G.U.I.D.E.S</a>
-      <a href="https://www.theroadcommunitychurch.com/">Church Website</a>
       <button class="btn" type="button" id="install-app" aria-describedby="install-help">Install app</button>
       <p id="install-help" class="meta install-help" role="status" aria-live="polite"></p>
     </div>
-    <header class="header page-intro">
-      <h1>MERGE Youth Group — Sunday Meal Sign-Ups</h1>
-      <p>Sign up to provide a Sunday meal for the youth group. To change or cancel a signup, use the private link in your confirmation email.</p>
-      <p>Select an available Sunday to sign up.</p>
-      <p><a href="https://script.google.com/macros/s/AKfycbwm--s3Aa2t9gWW07J8bU4ACvU9bozMeA4C4iKV-XUyLvu2E-FSqA4THg-l1TtrFns6Wg/exec">Open the direct signup form</a></p>
+    <div class="header">
       <p id="availability-status" class="meta" role="status"></p>
       <div id="err" class="err" role="alert"></div>
       <button id="retry-signups" class="btn" type="button" hidden>Retry loading dates</button>
       <div id="debug" class="meta"></div>
-    </header>
+    </div>
 
     <section id="grid" class="grid">
       <div class="card">
@@ -410,7 +403,7 @@
         if (currentRequest !== requestNumber) return;
         console.error(error);
         availabilityStatus.textContent = '';
-        setError('We couldn’t check which Sundays are open. Try again or open the direct signup form above.');
+        setError('We couldn’t check which Sundays are open. Please try again.');
         retrySignups.hidden = false;
       } finally {
         if (currentRequest === requestNumber) grid.setAttribute('aria-busy', 'false');
