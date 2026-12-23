@@ -63,3 +63,5 @@ using the old Apps Script flow unchanged.
 
 Claims use GitHub's contents API with the file SHA and retry on conflict, so
 two people claiming the same Sunday cannot both succeed; the second gets 409.
+
+<!-- Workers Builds deployment trigger -->
