@@ -45,7 +45,7 @@ function corsHeaders(env, request) {
   return {
     'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0],
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Vary': 'Origin',
   };
 }
@@ -242,6 +242,25 @@ async function handleSwap(env, req, body) {
   return json(env, req, { ok: true, date: newDate, manage_url: manageLink(env, newDate, body.token) });
 }
 
+async function handleAdminClear(env, req, body) {
+  const expected = env.ADMIN_SECRET || env.MANAGE_SECRET;
+  const given = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '') || body.admin_secret || '';
+  if (!expected || !given) return json(env, req, { error: 'Admin secret is not configured or was not provided.' }, 403);
+  const [a,b] = await Promise.all([sha256hex(String(given)), sha256hex(String(expected))]);
+  if (a !== b) return json(env, req, { error: 'Admin secret is not valid.' }, 403);
+  const date = clean(body.date, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(env, req, { error: 'Pick a date.' }, 400);
+  let cleared = null;
+  const result = await mutate(env, `MERGE meal signup cleared by admin: ${date}`, rows => {
+    cleared = rows.find(r => r.date_iso === date) || null;
+    if (!cleared) return { error: 'No signup found for that date.', status: 404 };
+    return rows.filter(r => r.date_iso !== date);
+  });
+  if (result.error) return json(env, req, { error: result.error }, result.status || 400);
+  if (env.PRIVATE_CONTACTS) await env.PRIVATE_CONTACTS.delete(`contact:${date}`);
+  return json(env, req, { ok: true, date, cleared_name: cleared.first_name });
+}
+
 async function reminders(env) {
   if (!env.PRIVATE_CONTACTS || !emailConfigured(env)) return;
   const { rows } = await readCSV(env);
@@ -277,6 +296,7 @@ export default {
         if (url.pathname === '/api/claim') return handleClaim(env, request, body);
         if (url.pathname === '/api/cancel') return handleCancel(env, request, body);
         if (url.pathname === '/api/swap') return handleSwap(env, request, body);
+        if (url.pathname === '/api/admin/clear') return handleAdminClear(env, request, body);
       }
       return json(env, request, { error: 'Not found' }, 404);
     } catch (err) {
