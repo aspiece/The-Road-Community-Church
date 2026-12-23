@@ -243,6 +243,18 @@
     // Apps Script/Sheet (see merge-worker/README.md). Empty = old flow.
     const WORKER_ENDPOINT = "https://merge-meal-signups.aspiece.workers.dev";
     const CSV_URL = "data/merge-signups.csv";
+    let signupDefaults = { serves: '15', allergy: 'No known allergies at this time' };
+    async function loadDefaults() {
+      try {
+        const r = await fetch(WORKER_ENDPOINT + '/api/defaults', { cache: 'no-store' });
+        if (r.ok) { const d = await r.json(); if (d && d.serves && d.allergy) signupDefaults = d; }
+      } catch (e) {}
+      const a = document.getElementById('default-allergy');
+      if (a) a.textContent = 'Allergies: ' + signupDefaults.allergy + (/[.!?]$/.test(signupDefaults.allergy) ? '' : '.');
+      const n = document.getElementById('default-serves');
+      if (n) n.textContent = 'Number of people: ' + signupDefaults.serves;
+      return signupDefaults;
+    }
     function parseSignupsCSV(text){
       const rows=[];let row=[],field='',q=false;const t=text.replace(/\r\n/g,'\n');
       for(let i=0;i<t.length;i++){const c=t[i];
@@ -373,10 +385,8 @@
         <label>First name <input name="first_name" required maxlength="40" autocomplete="given-name"></label>
         <label>Email <input name="email" type="email" maxlength="120" autocomplete="email"></label>
         <label>What are you bringing? (optional) <input name="meal" maxlength="120"></label>
-        <p class="meta"><strong>Allergies: No known allergies at this time.</strong></p>
-        <input type="hidden" name="allergy" value="No known allergies at this time">
-        <p class="meta"><strong>Number of people: 15</strong> &bull; <strong>Arrival / drop-off: 5:45 PM</strong></p>
-        <input type="hidden" name="serves" value="15">
+        <p class="meta"><strong id="default-allergy">Allergies: No known allergies at this time.</strong></p>
+        <p class="meta"><strong id="default-serves">Number of people: 15</strong> &bull; <strong>Arrival / drop-off: 5:45 PM</strong></p>
         <input type="hidden" name="dropoff" value="5:45 PM">
         <input name="website" tabindex="-1" autocomplete="off" style="display:none" aria-hidden="true">
         <p class="meta" id="claim-status" role="status"></p>
@@ -551,7 +561,7 @@ let allSignups=[]; let activeFilter='all';
     }
 
     retrySignups.addEventListener('click', showSignups);
-    showSignups();
+    loadDefaults().finally(showSignups);
     let popupTimer;
     document.addEventListener('click', event => {
       const link = event.target.closest('a.signup-link');
@@ -580,6 +590,7 @@ let allSignups=[]; let activeFilter='all';
         document.getElementById('claim-title').textContent = 'Sign up for ' + new Date(claimDate + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
         document.getElementById('claim-status').textContent = '';
         document.getElementById('claim-submit').disabled = false;
+        loadDefaults();
         dialog.showModal();
       });
       document.getElementById('claim-close').addEventListener('click', () => dialog.close());
@@ -598,7 +609,7 @@ let allSignups=[]; let activeFilter='all';
           // manage link visible in a banner on the page.
           renderGrid([...allSignups.filter(r => r.date_iso !== claimDate),
             { date_iso: claimDate, first_name: data.first_name || '', meal: data.meal || '',
-              allergy: 'No known allergies at this time', serves: '15', dropoff: '5:45 PM' }]);
+              allergy: (out.signup&&out.signup.allergy)||signupDefaults.allergy, serves: (out.signup&&out.signup.serves)||signupDefaults.serves, dropoff: '5:45 PM' }]);
           dialog.close();
           const banner = document.getElementById('claim-success');
           document.getElementById('claim-success-text').innerHTML =

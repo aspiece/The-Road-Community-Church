@@ -16,33 +16,37 @@ button.clear{background:transparent;color:var(--danger);border:1px solid var(--d
 #undo{display:none;background:var(--banner);color:var(--banner-fg);border-radius:8px;padding:12px;margin:16px 0;align-items:center;gap:12px;flex-wrap:wrap}
 #undo.show{display:flex}
 section{border-top:1px solid var(--line);margin-top:28px;padding-top:8px}
+[hidden]{display:none!important}
 .hint{color:var(--muted);font-size:.9em}
 </style></head><body>
-<p><a href="merge-meal-signups.html">&larr; Back to signup page</a></p><h1>MERGE meal admin</h1><p>Passcode is checked by the server and kept only in this tab's memory.</p>
+<h1>MERGE meal admin</h1>
 <form id="unlock-form"><label>Admin passcode<input id="pass" type="password" autocomplete="current-password" required></label>
 <button id="unlock" type="submit">Unlock / refresh list</button></form><p id="msg" role="status"></p>
+<div id="admin-tools" hidden><p><a href="merge-meal-signups.html">&larr; Back to signup page</a></p>
 <div id="undo" role="alert"><span id="undo-text"></span><button id="undo-btn" type="button">Undo clear</button><button id="undo-dismiss" type="button" class="clear">Dismiss</button></div>
 <section><h2>Signups</h2>
 <label>Search signups<input id="search" type="search" placeholder="Name, meal, or date" autocomplete="off"></label>
 <p class="hint" id="count"></p>
 <div id="list">Locked. Enter the passcode above to see signups.</div></section>
+<section><h2>Defaults for new signups</h2><p class="hint">Used on the public signup page and in confirmation emails for new signups only. Existing signups keep their own values.</p><label>Default number of people<input id="dserves" type="number" min="1" max="200"></label><label>Default allergies<input id="dallergy"></label><button id="savedefaults">Save defaults</button></section>
 <section><h2>Add signup</h2><p>Unlock above first.</p><label>Date (Sunday)<input id="adate" type="date" required></label><label>First name (required)<input id="aname" required autocomplete="off"></label><label>Meal (optional)<input id="ameal"></label><label>Number of people<input id="aserves" type="number" min="1" max="200" value="15"></label><label>Allergies<input id="aallergy" value="No known allergies at this time"></label><button id="add">Add signup</button></section>
-<section><h2>Update passcode</h2><label>Current passcode<input id="curpass" type="password" autocomplete="current-password"></label><label>New passcode (at least 8 characters)<input id="newpass" type="password" autocomplete="new-password"></label><label>Confirm new passcode<input id="confpass" type="password" autocomplete="new-password"></label><button id="changepass">Update passcode</button></section>
+<section><h2>Update passcode</h2><label>Current passcode<input id="curpass" type="password" autocomplete="current-password"></label><label>New passcode (at least 8 characters)<input id="newpass" type="password" autocomplete="new-password"></label><label>Confirm new passcode<input id="confpass" type="password" autocomplete="new-password"></label><button id="changepass">Update passcode</button></section></div>
 <script>
 const API='https://merge-meal-signups.aspiece.workers.dev/api/admin/';
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function call(action,body={}){const r=await fetch(API+action,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+$('pass').value},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed.');return d}
 const fmt=d=>new Date(d+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
-let allRows=[],lastCleared=null,undoTimer=null;
+let allRows=[],lastCleared=null,undoTimer=null,defaults={serves:'15',allergy:'No known allergies at this time'};
+function applyDefaults(d){if(d&&d.serves)defaults=d;$('dserves').value=defaults.serves;$('dallergy').value=defaults.allergy;$('aserves').value=defaults.serves;$('aallergy').value=defaults.allergy}
 function hideUndo(){$('undo').classList.remove('show');lastCleared=null;clearTimeout(undoTimer)}
 function showUndo(row){lastCleared=row;$('undo-text').textContent='Cleared '+(row.first_name||'signup')+' for '+fmt(row.date_iso)+'.';$('undo').classList.add('show');clearTimeout(undoTimer);undoTimer=setTimeout(hideUndo,60000)}
 $('undo-dismiss').onclick=hideUndo;
-$('undo-btn').onclick=async()=>{if(!lastCleared)return;const row=lastCleared;try{$('undo-btn').disabled=true;await call('add',{date:row.date_iso,first_name:row.first_name,meal:row.meal||'',serves:row.serves||'15',allergy:row.allergy||'No known allergies at this time'});hideUndo();await load(true);$('msg').textContent='Restored '+(row.first_name||'signup')+' for '+fmt(row.date_iso)+'.'}catch(e){$('msg').textContent='Undo failed: '+e.message}finally{$('undo-btn').disabled=false}};
+$('undo-btn').onclick=async()=>{if(!lastCleared)return;const row=lastCleared;try{$('undo-btn').disabled=true;await call('add',{date:row.date_iso,first_name:row.first_name,meal:row.meal||'',serves:row.serves||defaults.serves,allergy:row.allergy||defaults.allergy});hideUndo();await load(true);$('msg').textContent='Restored '+(row.first_name||'signup')+' for '+fmt(row.date_iso)+'.'}catch(e){$('msg').textContent='Undo failed: '+e.message}finally{$('undo-btn').disabled=false}};
 function render(){
   const q=$('search').value.trim().toLowerCase();
   const rows=q?allRows.filter(r=>[r.first_name,r.meal,r.allergy,r.serves,r.date_iso,fmt(r.date_iso)].join(' ').toLowerCase().includes(q)):allRows;
   $('count').textContent=allRows.length?(q?('Showing '+rows.length+' of '+allRows.length+' upcoming signups.'):allRows.length+' upcoming signups.'):'';
-  $('list').innerHTML=rows.length?rows.map(r=>`<div class="row"><b>${esc(fmt(r.date_iso))}</b><label class="field"><span>First name</span><input aria-label="First name for ${esc(fmt(r.date_iso))}" value="${esc(r.first_name)}" id="n-${r.date_iso}"></label><label class="field"><span>Meal (optional)</span><input aria-label="Meal for ${esc(fmt(r.date_iso))}" placeholder="Meal (optional)" value="${esc(r.meal)}" id="m-${r.date_iso}"></label><label class="field"><span>People</span><input aria-label="Number of people for ${esc(fmt(r.date_iso))}" type="number" min="1" max="200" value="${esc(r.serves||'15')}" id="s-${r.date_iso}"></label><label class="field"><span>Allergies</span><input aria-label="Allergies for ${esc(fmt(r.date_iso))}" value="${esc(r.allergy||'No known allergies at this time')}" id="a-${r.date_iso}"></label><button data-edit="${r.date_iso}">Save</button><button class="clear" data-clear="${r.date_iso}">Clear</button></div>`).join(''):(q?'No signups match your search.':'No upcoming signups.');
+  $('list').innerHTML=rows.length?rows.map(r=>`<div class="row"><b>${esc(fmt(r.date_iso))}</b><label class="field"><span>First name</span><input aria-label="First name for ${esc(fmt(r.date_iso))}" value="${esc(r.first_name)}" id="n-${r.date_iso}"></label><label class="field"><span>Meal (optional)</span><input aria-label="Meal for ${esc(fmt(r.date_iso))}" placeholder="Meal (optional)" value="${esc(r.meal)}" id="m-${r.date_iso}"></label><label class="field"><span>People</span><input aria-label="Number of people for ${esc(fmt(r.date_iso))}" type="number" min="1" max="200" value="${esc(r.serves||defaults.serves)}" id="s-${r.date_iso}"></label><label class="field"><span>Allergies</span><input aria-label="Allergies for ${esc(fmt(r.date_iso))}" value="${esc(r.allergy||defaults.allergy)}" id="a-${r.date_iso}"></label><button data-edit="${r.date_iso}">Save</button><button class="clear" data-clear="${r.date_iso}">Clear</button></div>`).join(''):(q?'No signups match your search.':'No upcoming signups.');
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=async()=>{try{b.disabled=true;await call('edit',{date:b.dataset.edit,first_name:$('n-'+b.dataset.edit).value,meal:$('m-'+b.dataset.edit).value,serves:$('s-'+b.dataset.edit).value,allergy:$('a-'+b.dataset.edit).value});await load(true);$('msg').textContent='Saved '+fmt(b.dataset.edit)+'.'}catch(e){$('msg').textContent=e.message}finally{b.disabled=false}});
   document.querySelectorAll('[data-clear]').forEach(b=>b.onclick=async()=>{const row=allRows.find(r=>r.date_iso===b.dataset.clear)||{date_iso:b.dataset.clear,first_name:'',meal:''};
     const snapshot={date_iso:row.date_iso,first_name:($('n-'+row.date_iso)?.value??row.first_name),meal:($('m-'+row.date_iso)?.value??row.meal),serves:($('s-'+row.date_iso)?.value??row.serves),allergy:($('a-'+row.date_iso)?.value??row.allergy)};
@@ -50,9 +54,10 @@ function render(){
     try{b.disabled=true;await call('clear',{date:row.date_iso});await load(true);$('msg').textContent='Cleared '+fmt(row.date_iso)+'.';showUndo(snapshot)}catch(e){$('msg').textContent=e.message}finally{b.disabled=false}});
 }
 $('search').oninput=render;
-async function load(keepMsg){const btn=$('unlock');btn.disabled=true;if(!keepMsg)$('msg').textContent='Loading…';try{const d=await call('list');const today=new Date().toISOString().slice(0,10);allRows=d.signups.filter(r=>r.date_iso>=today);render();
+async function load(keepMsg){const btn=$('unlock');btn.disabled=true;if(!keepMsg)$('msg').textContent='Checking passcode…';try{const d=await call('list');applyDefaults(d.defaults);$('admin-tools').hidden=false;const today=new Date().toISOString().slice(0,10);allRows=d.signups.filter(r=>r.date_iso>=today);render();
 if(!keepMsg)$('msg').textContent='Unlocked. '+allRows.length+' upcoming signups.';
-}catch(e){$('msg').textContent=e.message}finally{btn.disabled=false}}
+}catch(e){$('admin-tools').hidden=true;allRows=[];$('msg').textContent=e.message}finally{btn.disabled=false}}
+$('savedefaults').onclick=async()=>{try{const n=Number($('dserves').value);if(!Number.isInteger(n)||n<1||n>200)throw new Error('Default number of people must be between 1 and 200.');if(!$('dallergy').value.trim())throw new Error('Default allergy note is required.');$('savedefaults').disabled=true;const d=await call('update-defaults',{serves:n,allergy:$('dallergy').value.trim()});applyDefaults(d.defaults);$('msg').textContent='Defaults saved: '+defaults.serves+' people; '+defaults.allergy+'. New signups will use these.'}catch(e){$('msg').textContent=e.message}finally{$('savedefaults').disabled=false}};
 $('unlock-form').onsubmit=e=>{e.preventDefault();load()};
 $('adate').min=new Date().toISOString().slice(0,10);
 $('changepass').onclick=async()=>{try{if($('newpass').value.length<8)throw new Error('New passcode must be at least 8 characters.');if($('newpass').value!==$('confpass').value)throw new Error('New passcodes do not match.');await call('change-passcode',{current_passcode:$('curpass').value,new_passcode:$('newpass').value,confirm_passcode:$('confpass').value});$('pass').value=$('newpass').value;$('curpass').value=$('newpass').value=$('confpass').value='';$('msg').textContent='Passcode updated.'}catch(e){$('msg').textContent=e.message}};

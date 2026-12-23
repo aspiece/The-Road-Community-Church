@@ -8,6 +8,22 @@
 //   ALLOWED_ORIGINS, SITE_URL, FROM_EMAIL (optional).
 
 const COLUMNS = ['date_iso', 'first_name', 'meal', 'allergy', 'serves', 'dropoff'];
+const FALLBACK_DEFAULTS = { serves: '15', allergy: 'No known allergies at this time' };
+const DEFAULTS_KV_KEY = 'signup-defaults';
+// Defaults for NEW public signups, editable in admin and stored in KV.
+// Existing rows keep their own serves/allergy values.
+async function getDefaults(env) {
+  try {
+    const raw = env.PRIVATE_CONTACTS ? await env.PRIVATE_CONTACTS.get(DEFAULTS_KV_KEY) : null;
+    if (raw) {
+      const d = JSON.parse(raw);
+      const serves = Number(d.serves);
+      if (Number.isInteger(serves) && serves >= 1 && serves <= 200 && clean(d.allergy, 160))
+        return { serves: String(serves), allergy: clean(d.allergy, 160) };
+    }
+  } catch {}
+  return { ...FALLBACK_DEFAULTS };
+}
 
 export function parseCSV(text) {
   const rows = [];
@@ -180,10 +196,11 @@ async function handleClaim(env, req, body) {
   if (!(await verifyTurnstile(env, body.turnstile_token, req.headers.get('CF-Connecting-IP'))))
     return json(env, req, { error: 'Please complete the verification and try again.' }, 400);
 
+  const defaults = await getDefaults(env);
   const row = {
     date_iso: date, first_name: firstName,
-    meal: clean(body.meal, 120), allergy: 'No known allergies at this time',
-    serves: '15', dropoff: '5:45 PM', // fixed: always 15 people, arrival 5:45 PM; meal is optional
+    meal: clean(body.meal, 120), allergy: defaults.allergy,
+    serves: defaults.serves, dropoff: '5:45 PM', // arrival fixed 5:45 PM; meal optional; people/allergy from admin defaults
   };
   const result = await mutate(env, `MERGE meal signup: ${date}`, rows => {
     if (rows.some(r => r.date_iso === date)) return { error: 'That Sunday is already taken.', status: 409 };
@@ -202,10 +219,10 @@ async function handleClaim(env, req, body) {
   }
   if (email) {
     emailed = await sendEmail(env, email, `MERGE meal signup confirmed: ${date}`,
-      `Thank you, ${firstName}! You are signed up to provide the MERGE youth meal on ${date}. Meal for 15 people. Arrival / drop-off is 5:45 PM. No known allergies at this time.\n\nNeed to cancel or swap Sundays? Use your private manage link:\n${manageLink(env, date, token)}\n\nThe Road Community Church`);
+      `Thank you, ${firstName}! You are signed up to provide the MERGE youth meal on ${date}. Meal for ${row.serves} people. Arrival / drop-off is 5:45 PM. Allergies: ${row.allergy}.\n\nNeed to cancel or swap Sundays? Use your private manage link:\n${manageLink(env, date, token)}\n\nThe Road Community Church`);
   }
   return json(env, req, {
-    ok: true, date, emailed, email_provided: Boolean(email),
+    ok: true, date, emailed, email_provided: Boolean(email), signup: row,
     // Shown once on screen; also emailed when email is configured.
     manage_url: manageLink(env, date, token),
     contact_stored: Boolean(env.PRIVATE_CONTACTS),
@@ -302,7 +319,17 @@ async function handleAdmin(env, req, body, action) {
     await env.PRIVATE_CONTACTS.put(ADMIN_KV_KEY, JSON.stringify({ salt: b64(salt), hash: b64(hash), iterations, updated_at: new Date().toISOString() }));
     return json(env, req, { ok: true, message: 'Passcode updated.' });
   }
-  if (action === 'list') { const { rows } = await readCSV(env); return json(env, req, { ok: true, signups: rows }); }
+  if (action === 'list') { const { rows } = await readCSV(env); return json(env, req, { ok: true, signups: rows, defaults: await getDefaults(env) }); }
+  if (action === 'update-defaults') {
+    if (!env.PRIVATE_CONTACTS) return json(env, req, { error: 'Settings storage is not available.' }, 503);
+    const servesNum = Number(body.serves);
+    if (!Number.isInteger(servesNum) || servesNum < 1 || servesNum > 200) return json(env, req, { error: 'Default number of people must be between 1 and 200.' }, 400);
+    const allergy = clean(body.allergy, 160);
+    if (!allergy) return json(env, req, { error: 'Default allergy note is required.' }, 400);
+    const defaults = { serves: String(servesNum), allergy };
+    await env.PRIVATE_CONTACTS.put(DEFAULTS_KV_KEY, JSON.stringify({ ...defaults, updated_at: new Date().toISOString() }));
+    return json(env, req, { ok: true, defaults });
+  }
   const date = clean(body.date, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(env, req, { error: 'Pick a date.' }, 400);
   if (action === 'clear') {
@@ -317,11 +344,12 @@ async function handleAdmin(env, req, body, action) {
     return json(env, req, { ok: true, date, cleared_name: cleared.first_name });
   }
   const firstName = clean(body.first_name, 40), meal = clean(body.meal, 120);
-  // Admin overrides only; public claim defaults stay 15 / no known allergies.
-  const servesRaw = body.serves === undefined || body.serves === '' ? 15 : Number(body.serves);
+  // Admin overrides; blank values fall back to the current admin defaults.
+  const defaults = await getDefaults(env);
+  const servesRaw = body.serves === undefined || body.serves === '' ? Number(defaults.serves) : Number(body.serves);
   if (!Number.isInteger(servesRaw) || servesRaw < 1 || servesRaw > 200) return json(env, req, { error: 'Number of people must be between 1 and 200.' }, 400);
   const serves = String(servesRaw);
-  const allergy = clean(body.allergy, 160) || 'No known allergies at this time';
+  const allergy = clean(body.allergy, 160) || defaults.allergy;
   if (!firstName) return json(env, req, { error: 'First name is required.' }, 400);
   if (action === 'add') {
     if (!validSunday(date)) return json(env, req, { error: 'Pick an upcoming Sunday.' }, 400);
@@ -369,6 +397,8 @@ export default {
     try {
       if (request.method === 'GET' && url.pathname === '/api/health')
         return json(env, request, { ok: true, kv: Boolean(env.PRIVATE_CONTACTS), email: emailConfigured(env) });
+      if (request.method === 'GET' && url.pathname === '/api/defaults')
+        return json(env, request, await getDefaults(env));
       if (request.method === 'GET' && url.pathname === '/api/signups') {
         const { rows } = await readCSV(env);
         return json(env, request, rows);
