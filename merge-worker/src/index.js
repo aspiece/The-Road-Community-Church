@@ -2,7 +2,8 @@
 // Public CSV (data/merge-signups.csv) holds ONLY date, first name, meal details.
 // Emails + hashed manage tokens live in Workers KV (PRIVATE_CONTACTS), never in repo.
 // Secrets (wrangler secret put): GITHUB_TOKEN, MANAGE_SECRET (optional pepper),
-//   EMAIL_API_KEY (optional, Resend), TURNSTILE_SECRET (optional).
+//   RESEND_API_KEY (optional, Resend; EMAIL_API_KEY accepted as legacy alias),
+//   TURNSTILE_SECRET (optional).
 // Vars (wrangler.toml): GITHUB_OWNER, GITHUB_REPO, GITHUB_BRANCH, CSV_PATH,
 //   ALLOWED_ORIGINS, SITE_URL, FROM_EMAIL (optional).
 
@@ -127,11 +128,14 @@ async function verifyTurnstile(env, token, ip) {
   return data.success === true;
 }
 
+const emailKey = env => env.RESEND_API_KEY || env.EMAIL_API_KEY;
+const emailConfigured = env => Boolean(emailKey(env) && env.FROM_EMAIL);
+
 async function sendEmail(env, to, subject, text) {
-  if (!env.EMAIL_API_KEY || !env.FROM_EMAIL || !to) return false;
+  if (!emailConfigured(env) || !to) return false;
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${env.EMAIL_API_KEY}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${emailKey(env)}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: env.FROM_EMAIL, to: [to], subject, text }),
   });
   return res.ok;
@@ -228,7 +232,7 @@ async function handleSwap(env, req, body) {
 }
 
 async function reminders(env) {
-  if (!env.PRIVATE_CONTACTS || !env.EMAIL_API_KEY) return;
+  if (!env.PRIVATE_CONTACTS || !emailConfigured(env)) return;
   const { rows } = await readCSV(env);
   const today = new Date(); today.setUTCHours(0, 0, 0, 0);
   for (const daysOut of [3, 1]) {
@@ -252,7 +256,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(env, request) });
     try {
       if (request.method === 'GET' && url.pathname === '/api/health')
-        return json(env, request, { ok: true, kv: Boolean(env.PRIVATE_CONTACTS), email: Boolean(env.EMAIL_API_KEY) });
+        return json(env, request, { ok: true, kv: Boolean(env.PRIVATE_CONTACTS), email: emailConfigured(env) });
       if (request.method === 'GET' && url.pathname === '/api/signups') {
         const { rows } = await readCSV(env);
         return json(env, request, rows);

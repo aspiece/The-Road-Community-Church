@@ -14,7 +14,7 @@ GITHUB_BRANCH = "master"
 CSV_PATH = "data/merge-signups.csv"
 ALLOWED_ORIGINS = "https://theroadcc.com,https://www.theroadcommunitychurch.com"
 SITE_URL = "https://theroadcc.com/merge-meal-signups.html"
-# FROM_EMAIL = "MERGE Meals <meals@theroadcc.com>"  # set after verifying domain in Resend
+FROM_EMAIL = "merge@theroadcc.com"
 
 # Private contacts (emails + hashed manage tokens).
 [[kv_namespaces]]
@@ -24,5 +24,5 @@ id = "c33d5cb7c99a42a682c091b0b4c88d8d"
 # Secrets (never commit these; set with `npx wrangler secret put NAME`):
 #   GITHUB_TOKEN      fine-grained PAT, only this repo, Contents: Read and write
 #   MANAGE_SECRET     any long random string (pepper for manage-token hashes)
-#   EMAIL_API_KEY     optional Resend API key for confirmation + reminders
+#   RESEND_API_KEY    optional Resend API key for confirmation + reminders
 #   TURNSTILE_SECRET  optional Cloudflare Turnstile secret
