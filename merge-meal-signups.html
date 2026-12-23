@@ -241,7 +241,7 @@
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwm--s3Aa2t9gWW07J8bU4ACvU9bozMeA4C4iKV-XUyLvu2E-FSqA4THg-l1TtrFns6Wg/exec";
     // Feature flag: set to the deployed Cloudflare Worker URL to switch off
     // Apps Script/Sheet (see merge-worker/README.md). Empty = old flow.
-    const WORKER_ENDPOINT = "";
+    const WORKER_ENDPOINT = "https://merge-meal-signups.aspiece.workers.dev";
     const CSV_URL = "data/merge-signups.csv";
     function parseSignupsCSV(text){
       const rows=[];let row=[],field='',q=false;const t=text.replace(/\r\n/g,'\n');
