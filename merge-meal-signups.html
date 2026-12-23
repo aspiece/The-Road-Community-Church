@@ -359,10 +359,11 @@
         <p class="meta">Only your first name and meal details appear publicly. Your email stays private and is only used for confirmation and reminders.</p>
         <label>First name <input name="first_name" required maxlength="40" autocomplete="given-name"></label>
         <label>Email <input name="email" type="email" maxlength="120" autocomplete="email"></label>
-        <label>What are you bringing? <input name="meal" maxlength="120"></label>
-        <label>Allergy note <input name="allergy" maxlength="120"></label>
-        <label>Serves <input name="serves" maxlength="20" inputmode="numeric"></label>
-        <label>Drop-off time <input name="dropoff" maxlength="40" placeholder="5:45 PM"></label>
+        <label>What are you bringing? (optional) <input name="meal" maxlength="120"></label>
+        <label>Allergy note (optional) <input name="allergy" maxlength="120"></label>
+        <p class="meta"><strong>Number of people: 15</strong> &bull; <strong>Arrival / drop-off: 5:45 PM</strong></p>
+        <input type="hidden" name="serves" value="15">
+        <input type="hidden" name="dropoff" value="5:45 PM">
         <input name="website" tabindex="-1" autocomplete="off" style="display:none" aria-hidden="true">
         <p class="meta" id="claim-status" role="status"></p>
         <div class="row">
@@ -426,7 +427,7 @@
     <article class="card ${isTaken ? 'claimed' : ''}" data-iso="${iso}" aria-labelledby="d-${iso}">
       <div id="d-${iso}" class="date">${nice}</div>
       ${ctx.isThisSunday ? '<span class="badge">This Sunday</span>' : ''}${!isTaken && ctx.within28 ? '<span class="badge">Still needed</span>' : ''}
-      ${entry && entry.meal ? `<div class="meta">Bringing: ${escapeHTML(entry.meal)}${entry.serves ? ' • Serves ' + escapeHTML(entry.serves) : ''}${entry.dropoff ? ' • Drop-off ' + escapeHTML(entry.dropoff) : ''}${entry.allergy ? '<br>Allergy note: ' + escapeHTML(entry.allergy) : ''}</div>` : ''}
+      ${entry && (entry.meal || entry.serves || entry.dropoff) ? `<div class="meta">${entry.meal ? 'Bringing: ' + escapeHTML(entry.meal) : ''}${entry.serves ? (entry.meal ? ' • ' : '') + 'Serves ' + escapeHTML(entry.serves) : ''}${entry.dropoff ? ' • Drop-off ' + escapeHTML(entry.dropoff) : ''}${entry.allergy ? '<br>Allergy note: ' + escapeHTML(entry.allergy) : ''}</div>` : ''}
       <div class="status" data-openrow="${iso}" style="${isTaken ? 'display:none' : ''}">
         <span class="pill pill-open" data-pill="${iso}">OPEN</span>
         <span class="meta" data-status="${iso}">Available</span>
@@ -465,7 +466,7 @@ let allSignups=[]; let activeFilter='all';
       if(open.length){
         const d=open[0]; const target=new Date(d.iso+'T17:45:00');
         hero.hidden=false;
-        hero.innerHTML='<div class="badge">Next open Sunday</div><h2>'+escapeHTML(d.nice)+'</h2><div class="countdown" id="countdown"></div><p class="meta">Meal drop-off 5:45 PM unless you note another time when you sign up.</p><div class="row">'+(WORKER_ENDPOINT?'<button class="btn signup-btn" type="button" data-date="'+d.iso+'">Claim this Sunday</button>':'<a class="btn signup-link" href="'+SCRIPT_URL+'?date='+encodeURIComponent(d.iso)+'">Claim this Sunday</a>')+'<button class="btn secondary" type="button" id="hero-share">Share</button></div>';
+        hero.innerHTML='<div class="badge">Next open Sunday</div><h2>'+escapeHTML(d.nice)+'</h2><div class="countdown" id="countdown"></div><p class="meta">Meal for 15 people. Arrival / drop-off is always 5:45 PM.</p><div class="row">'+(WORKER_ENDPOINT?'<button class="btn signup-btn" type="button" data-date="'+d.iso+'">Claim this Sunday</button>':'<a class="btn signup-link" href="'+SCRIPT_URL+'?date='+encodeURIComponent(d.iso)+'">Claim this Sunday</a>')+'<button class="btn secondary" type="button" id="hero-share">Share</button></div>';
         const tick=()=>{const ms=target-new Date(); const el=document.getElementById('countdown'); if(!el)return; if(ms<=0){el.textContent='Today';return;} const days=Math.floor(ms/86400000),hrs=Math.floor(ms%86400000/3600000),min=Math.floor(ms%3600000/60000); el.textContent=days+'d '+hrs+'h '+min+'m to go';};
         tick(); clearInterval(window.__mergeTick); window.__mergeTick=setInterval(tick,60000);
         document.getElementById('hero-share').onclick=()=>shareText('MERGE meal signup','Can you provide the MERGE youth meal on '+d.nice+'? Sign up here:',location.href.split('#')[0]);
