@@ -29,3 +29,10 @@ If a calendar invitation fails, the signup remains saved and the form reports th
 ## Updating the signup form
 
 After changing `Index.html`, copy its current contents into the Apps Script `Index` file and save. In **Deploy → Manage deployments**, edit the existing new web app deployment, choose **New version**, and deploy. This preserves the `/exec` URL and existing management links. To enable date selection from the calendar, deploy the version containing the `date` parameter handling.
+
+
+## Meal details update (Dec 23, 2026)
+
+Adds optional meal, allergy note, serves, and drop-off time in new sheet columns J-M (`meal`, `allergy_note`, `serves`, `dropoff_time`). Existing columns A-I and data are preserved; make sure J-M are empty before deploying. Confirmation email, calendar invite, and the 3-day/day-before reminders include these details, and the manage link swaps Sundays or cancels.
+
+To go live: copy updated `Code.gs` and `Index.html` into the Apps Script project (leave `TOKEN_SECRET`, `APP_URL`, `COORDINATOR_EMAIL` unchanged), then **Deploy → Manage deployments → edit active web app → New version → Deploy** (same `/exec` URL). Test one signup with your own email, check J-M, confirmation, calendar links, then cancel via the manage link. Until this redeploy, the public page still works with the old backend; new meal fields simply are not collected.

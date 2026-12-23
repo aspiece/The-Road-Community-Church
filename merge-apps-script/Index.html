@@ -42,7 +42,7 @@
 <body>
   <h1>MERGE Youth Group Meal Sign-Ups</h1>
   <p class="intro">Sign up to provide a Sunday meal. Only your first name will appear on the public list.</p>
-  <p id="message" role="status" aria-live="polite"></p>
+  <p id="message" role="status" aria-live="polite"></p><p id="calendar-links"></p>
   <section class="card" id="signup">
     <h2 id="form-title">Sign up</h2>
     <form id="form">
@@ -53,6 +53,14 @@
       <input id="name" autocomplete="name" maxlength="120" required>
       <label for="email">Email address</label>
       <input id="email" type="email" autocomplete="email" maxlength="254" required>
+      <label for="meal">What are you bringing? (optional)</label>
+      <input id="meal" maxlength="200" placeholder="Example: tacos and drinks">
+      <label for="allergy">Allergy-friendly note (optional)</label>
+      <input id="allergy" maxlength="200" placeholder="Example: nut-free, gluten-free option">
+      <label for="serves">Serves how many? (optional)</label>
+      <input id="serves" maxlength="40" placeholder="Example: 20">
+      <label for="dropoff">Drop-off time (optional)</label>
+      <input id="dropoff" maxlength="40" placeholder="Example: 5:45 PM">
       <button id="submit" type="submit">Sign up</button>
       <button id="cancel" type="button" hidden>Cancel my signup</button>
     </form>
@@ -95,6 +103,13 @@
       });
     }
 
+    function showCalendarLinks(date) {
+      const start = date.replace(/-/g, '') + 'T174500';
+      const end = date.replace(/-/g, '') + 'T180000';
+      const g = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('MERGE youth group meal') + '&dates=' + start + '/' + end + '&ctz=America/Detroit';
+      const ics = 'data:text/calendar;charset=utf-8,' + encodeURIComponent('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nDTSTART;TZID=America/Detroit:' + start + '\r\nDTEND;TZID=America/Detroit:' + end + '\r\nSUMMARY:MERGE youth group meal\r\nEND:VEVENT\r\nEND:VCALENDAR');
+      document.getElementById('calendar-links').innerHTML = '<a href="' + g + '" target="_blank" rel="noopener">Add to Google Calendar</a> &nbsp; <a href="' + ics + '" download="merge-meal.ics">Download calendar file</a>';
+    }
     function refresh() {
       google.script.run.withSuccessHandler(function (data) {
         entries = data;
@@ -117,7 +132,7 @@
           const date = d.toISOString().slice(0, 10);
           if (date < today) continue;
           const item = document.createElement('li');
-          item.textContent = niceDate(date) + ': ' + (taken.has(date) ? taken.get(date) : 'Open');
+          const e2 = entries.find(x=>x.date_iso===date); item.textContent = niceDate(date) + ': ' + (taken.has(date) ? taken.get(date) + (e2 && e2.meal ? ' — ' + e2.meal : '') : 'Open');
           list.appendChild(item);
           if (!taken.has(date) || date === currentDate) {
             const option = document.createElement('option');
@@ -152,7 +167,11 @@
       const details = {
         date: dateInput.value,
         name: document.getElementById('name').value,
-        email: document.getElementById('email').value
+        email: document.getElementById('email').value,
+        meal: document.getElementById('meal').value,
+        allergy: document.getElementById('allergy').value,
+        serves: document.getElementById('serves').value,
+        dropoff: document.getElementById('dropoff').value
       };
       if (token) {
         google.script.run.withSuccessHandler(function (result) {
@@ -160,6 +179,7 @@
           currentDate = details.date;
           google.script.history.replace(null, {}, 'manage=' + encodeURIComponent(token));
           busy(false);
+          showCalendarLinks(details.date);
           showMessage('Your signup was updated. Check your email for your new private management link.' +
             (result.calendarSent ? ' A calendar invitation was sent.' :
               ' The calendar invitation could not be sent. Please contact the organizer.'), !result.calendarSent);
@@ -173,7 +193,8 @@
             form.hidden = true;
             calendarDate = '';
           }
-          showMessage('Your signup is confirmed. Check your email for your private management link.' +
+          showCalendarLinks(details.date);
+          showMessage('Your signup is confirmed. We will remind you 3 days before and the day before. Check your email for your private management link.' +
             (result.calendarSent ? ' A calendar invitation was sent.' :
               ' The calendar invitation could not be sent. Please contact the organizer.') +
             ' You may close this window to return to the calendar.', !result.calendarSent);
@@ -223,6 +244,10 @@
         currentDate = entry.date;
         document.getElementById('name').value = entry.name;
         document.getElementById('email').value = entry.email;
+        document.getElementById('meal').value = entry.meal || '';
+        document.getElementById('allergy').value = entry.allergy || '';
+        document.getElementById('serves').value = entry.serves || '';
+        document.getElementById('dropoff').value = entry.dropoff || '';
         document.getElementById('form-title').textContent = 'Manage your signup';
         submit.textContent = 'Save changes';
         cancel.hidden = false;
@@ -238,3 +263,4 @@
   </script>
 </body>
 </html>
+

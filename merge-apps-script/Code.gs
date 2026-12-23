@@ -1,7 +1,7 @@
 const TZ = 'America/Detroit';
 const SHEET_NAME = 'Sheet1';
 const LAST_SIGNUP_DATE = '2027-12-26';
-const HEADERS = ['date_iso', 'date_nice', 'name', 'timestamp', 'email', 'token_hash', 'reminder_for', 'calendar_event_id', 'day_before_reminder_for'];
+const HEADERS = ['date_iso', 'date_nice', 'name', 'timestamp', 'email', 'token_hash', 'reminder_for', 'calendar_event_id', 'day_before_reminder_for', 'meal', 'allergy_note', 'serves', 'dropoff_time'];
 
 function doGet(e) {
   const action = String((e && e.parameter && e.parameter.action) || '').toLowerCase();
@@ -74,12 +74,12 @@ function listSignups_() {
     const name = String(row[2] || '').trim();
     const time = row[3] instanceof Date ? row[3].getTime() : Date.parse(row[3]) || 0;
     if (!byDate[date] || time >= byDate[date].time) {
-      byDate[date] = { date_iso: date, first_name: name.split(/\s+/)[0] || 'Volunteer', time };
+      byDate[date] = { date_iso: date, first_name: name.split(/\s+/)[0] || 'Volunteer', meal: String(row[9]||''), allergy: String(row[10]||''), serves: String(row[11]||''), dropoff: String(row[12]||''), time };
     }
   });
   return Object.values(byDate).map(entry => ({
-    date_iso: entry.date_iso,
-    first_name: entry.first_name
+    date_iso: entry.date_iso, first_name: entry.first_name,
+    meal: entry.meal, allergy: entry.allergy, serves: entry.serves, dropoff: entry.dropoff
   }));
 }
 
@@ -126,7 +126,9 @@ function details_(details) {
       /^[=+\-@]/.test(email) || /[\r\n]/.test(email)) {
     throw new Error('Please enter a valid email address.');
   }
-  return { date, name, email };
+  const clean = (v, max) => { const t = String(v || '').trim().replace(/\s+/g, ' '); if (t.length > max || /^[=+\-@]/.test(t)) throw new Error('Please shorten the meal details.'); return t; };
+  return { date, name, email, meal: clean(details.meal, 200), allergy: clean(details.allergy, 200),
+    serves: clean(details.serves, 40), dropoff: clean(details.dropoff, 40) };
 }
 
 function dateNice_(date) {
@@ -143,7 +145,7 @@ function calendarEvent_(entry, id) {
   return {
     id,
     summary: 'MERGE youth group meal',
-    description: 'Thank you for providing a meal for MERGE youth group.',
+    description: 'Thank you for providing a meal for MERGE youth group.' + (entry.meal ? ' Bringing: ' + entry.meal + '.' : '') + (entry.allergy ? ' Allergy note: ' + entry.allergy + '.' : '') + (entry.serves ? ' Serves: ' + entry.serves + '.' : '') + (entry.dropoff ? ' Drop-off: ' + entry.dropoff + '.' : ''),
     start: { dateTime: entry.date + 'T17:45:00', timeZone: TZ },
     end: { dateTime: entry.date + 'T18:00:00', timeZone: TZ },
     attendees,
@@ -224,7 +226,7 @@ function sendConfirmation_(entry, token) {
     to: entry.email,
     subject: 'MERGE meal signup confirmation',
     body: 'Thank you for signing up to provide a MERGE meal on ' + dateNice_(entry.date) +
-      '.\n\nUse this private link to change or cancel your signup:\n' + managementUrl +
+      '.' + (entry.meal ? '\nBringing: ' + entry.meal : '') + (entry.dropoff ? '\nDrop-off: ' + entry.dropoff : '') + '\nWe will remind you 3 days before and the day before.\n\nUse this private link to change (swap Sundays) or cancel your signup:\n' + managementUrl +
       '\n\nPlease do not share this link.'
   });
 }
@@ -260,7 +262,7 @@ function createSignup(details) {
     const token = token_();
     const eventId = Utilities.getUuid().replace(/-/g, '').toLowerCase();
     sheet.appendRow([entry.date, dateNice_(entry.date), entry.name, new Date(),
-      entry.email, tokenHash_(token), '', eventId, '']);
+      entry.email, tokenHash_(token), '', eventId, '', entry.meal, entry.allergy, entry.serves, entry.dropoff]);
     const rowNumber = sheet.getLastRow();
     try {
       sendConfirmation_(entry, token);
@@ -276,7 +278,7 @@ function createSignup(details) {
 function getSignup(token) {
   const rows = rows_(sheet_());
   const row = rows[findToken_(rows, token)];
-  return { date: fmtDate_(row[0]), name: String(row[2]), email: String(row[4]) };
+  return { date: fmtDate_(row[0]), name: String(row[2]), email: String(row[4]), meal: String(row[9]||''), allergy: String(row[10]||''), serves: String(row[11]||''), dropoff: String(row[12]||'') };
 }
 
 function updateSignup(token, details) {
@@ -292,7 +294,7 @@ function updateSignup(token, details) {
     const eventId = rows[index][7] || Utilities.getUuid().replace(/-/g, '').toLowerCase();
     const range = sheet.getRange(index + 2, 1, 1, HEADERS.length);
     range.setValues([[entry.date, dateNice_(entry.date), entry.name, new Date(),
-      entry.email, tokenHash_(nextToken), '', eventId, '']]);
+      entry.email, tokenHash_(nextToken), '', eventId, '', entry.meal, entry.allergy, entry.serves, entry.dropoff]]);
     try {
       sendConfirmation_(entry, nextToken);
     } catch (error) {
@@ -347,7 +349,7 @@ function sendReminders_() {
           subject: 'Reminder: MERGE meal this Sunday',
           body: 'Thank you for providing a MERGE meal on ' + dateNice_(date) +
             ' from 5:45 to 6:00 PM Eastern.' +
-            ' Please use your confirmation email if you need to change or cancel your signup.'
+            (row[9] ? ' You noted you are bringing: ' + row[9] + '.' : '') + (row[12] ? ' Drop-off: ' + row[12] + '.' : '') + ' Please use your confirmation email link if you need to swap Sundays or cancel.'
         });
         sheet.getRange(index + 2, reminder === 0 ? 7 : 9).setValue(date);
       } catch (error) {
@@ -364,3 +366,4 @@ function installReminderTrigger_() {
   ScriptApp.newTrigger('sendReminders_').timeBased().everyDays(1)
     .atHour(9).inTimezone(TZ).create();
 }
+

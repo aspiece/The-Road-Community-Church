@@ -200,6 +200,18 @@
       animation: pulse 1.2s infinite ease-in-out
     }
 
+    .hero{background:#fff;border:2px solid var(--primary);border-radius:12px;padding:20px;margin:16px 0;text-align:center}
+    .hero h2{margin:.2rem 0}.countdown{font-size:1.4rem;font-weight:800;color:var(--primary)}
+    .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:12px}
+    .btn.secondary{background:#fff;color:var(--primary);border-color:var(--primary)}
+    .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:16px 0}
+    .filters button{padding:10px 14px;border-radius:999px;border:1px solid var(--border);background:#fff;font-weight:700;cursor:pointer}
+    .filters button[aria-pressed="true"]{background:var(--primary);color:#fff}
+    .filters input{padding:10px;border:1px solid var(--border);border-radius:999px}
+    .badge{display:inline-block;padding:3px 9px;border-radius:999px;background:#fff3e0;color:#8a3408;font-size:12px;font-weight:800}
+    .panel{background:#fff;border:1px solid var(--border);border-radius:12px;padding:18px;margin:22px 0}
+    .thanks{display:flex;gap:10px;flex-wrap:wrap}.thanks span{background:var(--surface);padding:8px 12px;border-radius:999px}
+    textarea{width:100%;min-height:110px;padding:12px;border:1px solid var(--border);border-radius:10px;font:inherit}
     @keyframes pulse {
       0% {
         opacity: .6
@@ -282,6 +294,15 @@
       <div id="debug" class="meta"></div>
     </div>
 
+    <section id="hero" class="hero" hidden></section>
+    <div class="filters" role="group" aria-label="Filter Sundays">
+      <button type="button" data-filter="all" aria-pressed="true">All upcoming</button>
+      <button type="button" data-filter="open" aria-pressed="false">Open only</button>
+      <button type="button" data-filter="month" aria-pressed="false">This month</button>
+      <button type="button" data-filter="mine" aria-pressed="false">Mine</button>
+      <input id="mine-name" type="text" placeholder="Your first name" aria-label="Your first name for Mine filter" hidden>
+    </div>
+    <p id="open-count" class="meta" role="status"></p>
     <section id="grid" class="grid">
       <div class="card">
         <div class="skel" style="width:40%"></div>
@@ -297,6 +318,8 @@
       </div>
     </section>
 
+    <section class="panel" id="thanks-panel" hidden><h2>Thank you</h2><p class="meta">Recent meal providers</p><div class="thanks" id="thanks"></div></section>
+    <section class="panel" id="nudge-panel" hidden><h2>Share the need</h2><p class="meta">Open Sundays in the next 4 weeks. Copy and text or share this:</p><textarea id="nudge-text" readonly></textarea><div class="row"><button class="btn" type="button" id="copy-nudge">Copy message</button><button class="btn secondary" type="button" id="share-nudge">Share</button></div><p id="nudge-status" class="meta" role="status"></p></section>
     <footer class="signup-footer">
       The Road Community Church • MERGE Youth Group
     </footer>
@@ -343,13 +366,16 @@
       })[char]);
     }
 
-    function cardHTML(d, takenName) {
+    function cardHTML(d, entry, ctx) {
+      const takenName = entry ? entry.first_name : undefined;
       const iso = d.iso;
       const nice = escapeHTML(d.nice);
       const isTaken = takenName !== undefined;
       return `
     <article class="card ${isTaken ? 'claimed' : ''}" data-iso="${iso}" aria-labelledby="d-${iso}">
       <div id="d-${iso}" class="date">${nice}</div>
+      ${ctx.isThisSunday ? '<span class="badge">This Sunday</span>' : ''}${!isTaken && ctx.within28 ? '<span class="badge">Still needed</span>' : ''}
+      ${entry && entry.meal ? `<div class="meta">Bringing: ${escapeHTML(entry.meal)}${entry.serves ? ' • Serves ' + escapeHTML(entry.serves) : ''}${entry.dropoff ? ' • Drop-off ' + escapeHTML(entry.dropoff) : ''}${entry.allergy ? '<br>Allergy note: ' + escapeHTML(entry.allergy) : ''}</div>` : ''}
       <div class="status" data-openrow="${iso}" style="${isTaken ? 'display:none' : ''}">
         <span class="pill pill-open" data-pill="${iso}">OPEN</span>
         <span class="meta" data-status="${iso}">Available</span>
@@ -368,28 +394,58 @@
       if (err) err.textContent = msg || '';
     }
 
+let allSignups=[]; let activeFilter='all';
+    function shareText(title,text,url){ if(navigator.share){navigator.share({title,text,url}).catch(()=>{});} else if(navigator.clipboard){navigator.clipboard.writeText(text+' '+url);} }
     function renderGrid(signups) {
-      const byDate = new Map(signups.map(r => [r.date_iso.slice(0, 10), r.first_name]));
-      // Find upcoming Sunday (including today if today is Sunday)
-      const today = new Date();
-      const nextSunday = new Date(today);
-      const offset = (7 - today.getDay()) % 7; // 0 if Sunday, else days until Sunday
-      nextSunday.setDate(today.getDate() + offset);
-      nextSunday.setHours(0, 0, 0, 0);
-
-      // Only show dates starting from upcoming Sunday
-      const upcomingDates = DATES.filter(d => {
-        const di = new Date(d.iso + 'T00:00:00');
-        di.setHours(0, 0, 0, 0);
-        return di.getTime() >= nextSunday.getTime();
-      });
-
-      const html = upcomingDates.map(d => cardHTML(d, byDate.get(d.iso))).join('');
-      const grid = document.getElementById('grid');
-      grid.innerHTML = html;
-      const dbg = document.getElementById('debug');
-      if (dbg) dbg.textContent = 'Loaded ' + (signups ? signups.length : 0) + ' signup(s) • Starting from ' + nextSunday.toLocaleDateString() + ' • ' + new Date().toLocaleTimeString();
+      allSignups=signups;
+      const byDate = new Map(signups.map(r => [r.date_iso.slice(0, 10), r]));
+      const today = new Date(); today.setHours(0,0,0,0);
+      const nextSunday = new Date(today); nextSunday.setDate(today.getDate()+((7-today.getDay())%7));
+      const isoOf=d=>d.toISOString().slice(0,10);
+      // local iso (avoid TZ shift)
+      const localIso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+      const upcomingDates = DATES.filter(d => d.iso >= localIso(nextSunday));
+      const open = upcomingDates.filter(d=>!byDate.has(d.iso));
+      const within28 = d => (new Date(d.iso+'T00:00:00')-today)/86400000 <= 28;
+      const open28 = open.filter(within28);
+      document.getElementById('open-count').textContent = open28.length ? open28.length+' Sunday'+(open28.length===1?'':'s')+' still open in the next 4 weeks.' : 'Every Sunday in the next 4 weeks is covered. Thank you!';
+      // Hero: next open
+      const hero=document.getElementById('hero');
+      if(open.length){
+        const d=open[0]; const target=new Date(d.iso+'T17:45:00');
+        hero.hidden=false;
+        hero.innerHTML='<div class="badge">Next open Sunday</div><h2>'+escapeHTML(d.nice)+'</h2><div class="countdown" id="countdown"></div><p class="meta">Meal drop-off 5:45 PM unless you note another time when you sign up.</p><div class="row"><a class="btn signup-link" href="'+SCRIPT_URL+'?date='+encodeURIComponent(d.iso)+'">Claim this Sunday</a><button class="btn secondary" type="button" id="hero-share">Share</button></div>';
+        const tick=()=>{const ms=target-new Date(); const el=document.getElementById('countdown'); if(!el)return; if(ms<=0){el.textContent='Today';return;} const days=Math.floor(ms/86400000),hrs=Math.floor(ms%86400000/3600000),min=Math.floor(ms%3600000/60000); el.textContent=days+'d '+hrs+'h '+min+'m to go';};
+        tick(); clearInterval(window.__mergeTick); window.__mergeTick=setInterval(tick,60000);
+        document.getElementById('hero-share').onclick=()=>shareText('MERGE meal signup','Can you provide the MERGE youth meal on '+d.nice+'? Sign up here:',location.href.split('#')[0]);
+      } else hero.hidden=true;
+      // Filter
+      let shown=upcomingDates;
+      if(activeFilter==='open') shown=open;
+      else if(activeFilter==='month') shown=upcomingDates.filter(d=>d.iso.slice(0,7)===localIso(today).slice(0,7));
+      else if(activeFilter==='mine'){const n=(document.getElementById('mine-name').value||localStorage.getItem('merge-first-name')||'').trim().toLowerCase(); shown=n?upcomingDates.filter(d=>byDate.has(d.iso)&&byDate.get(d.iso).first_name.toLowerCase()===n):[];}
+      const grid=document.getElementById('grid');
+      grid.innerHTML = shown.length ? shown.map(d=>cardHTML(d,byDate.get(d.iso),{isThisSunday:d.iso===localIso(nextSunday),within28:within28(d)})).join('') : '<p class="meta">No Sundays match this filter.</p>';
+      // Thank-you wall: recent past providers, first name only, skip No
+      const recent=signups.filter(r=>r.date_iso<localIso(today)&&r.first_name&&r.first_name.toLowerCase()!=='no').sort((a,b)=>b.date_iso.localeCompare(a.date_iso)).slice(0,8);
+      const tp=document.getElementById('thanks-panel'); tp.hidden=!recent.length;
+      document.getElementById('thanks').innerHTML=recent.map(r=>'<span>Thank you, '+escapeHTML(r.first_name)+' • '+escapeHTML(new Date(r.date_iso+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'}))+'</span>').join('');
+      // Admin nudge
+      const np=document.getElementById('nudge-panel'); np.hidden=false;
+      const lines=open28.map(d=>'• '+d.nice);
+      document.getElementById('nudge-text').value = open28.length ? 'MERGE youth meals still needed:\n'+lines.join('\n')+'\nCan you take a Sunday? Sign up: '+location.href.split('#')[0] : 'All MERGE Sundays in the next 4 weeks are covered. Thank you!';
+      const dbg=document.getElementById('debug'); if(dbg) dbg.textContent='Loaded '+signups.length+' signup(s) • Starting from '+nextSunday.toLocaleDateString();
     }
+    document.querySelectorAll('[data-filter]').forEach(btn=>btn.addEventListener('click',()=>{
+      activeFilter=btn.dataset.filter;
+      document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+      const mine=document.getElementById('mine-name'); mine.hidden=activeFilter!=='mine';
+      if(activeFilter==='mine'&&!mine.value) mine.value=localStorage.getItem('merge-first-name')||'';
+      renderGrid(allSignups);
+    }));
+    document.getElementById('mine-name').addEventListener('input',e=>{localStorage.setItem('merge-first-name',e.target.value.trim());renderGrid(allSignups);});
+    document.getElementById('copy-nudge').addEventListener('click',async()=>{const t=document.getElementById('nudge-text'); try{await navigator.clipboard.writeText(t.value);document.getElementById('nudge-status').textContent='Copied.';}catch(e){t.select();document.execCommand('copy');document.getElementById('nudge-status').textContent='Copied.';}});
+    document.getElementById('share-nudge').addEventListener('click',()=>shareText('MERGE meal signup',document.getElementById('nudge-text').value,''));
 
     let requestNumber = 0;
     const availabilityStatus = document.getElementById('availability-status');
@@ -431,7 +487,7 @@
     retrySignups.addEventListener('click', showSignups);
     showSignups();
     let popupTimer;
-    document.getElementById('grid').addEventListener('click', event => {
+    document.addEventListener('click', event => {
       const link = event.target.closest('a.signup-link');
       if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       const popup = window.open(link.href, 'merge-signup', 'popup,width=600,height=800');
