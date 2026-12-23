@@ -317,10 +317,15 @@ async function handleAdmin(env, req, body, action) {
     return json(env, req, { ok: true, date, cleared_name: cleared.first_name });
   }
   const firstName = clean(body.first_name, 40), meal = clean(body.meal, 120);
+  // Admin overrides only; public claim defaults stay 15 / no known allergies.
+  const servesRaw = body.serves === undefined || body.serves === '' ? 15 : Number(body.serves);
+  if (!Number.isInteger(servesRaw) || servesRaw < 1 || servesRaw > 200) return json(env, req, { error: 'Number of people must be between 1 and 200.' }, 400);
+  const serves = String(servesRaw);
+  const allergy = clean(body.allergy, 160) || 'No known allergies at this time';
   if (!firstName) return json(env, req, { error: 'First name is required.' }, 400);
   if (action === 'add') {
     if (!validSunday(date)) return json(env, req, { error: 'Pick an upcoming Sunday.' }, 400);
-    const row = { date_iso: date, first_name: firstName, meal, allergy: 'No known allergies at this time', serves: '15', dropoff: '5:45 PM' };
+    const row = { date_iso: date, first_name: firstName, meal, allergy, serves, dropoff: '5:45 PM' };
     const result = await mutate(env, `MERGE meal signup added by admin: ${date}`, rows =>
       rows.some(r => r.date_iso === date) ? { error: 'That Sunday is already taken.', status: 409 } : [...rows, row]);
     if (result.error) return json(env, req, { error: result.error }, result.status || 400);
@@ -330,7 +335,7 @@ async function handleAdmin(env, req, body, action) {
     let updated = null;
     const result = await mutate(env, `MERGE meal signup edited by admin: ${date}`, rows => {
       if (!rows.some(r => r.date_iso === date)) return { error: 'No signup found for that date.', status: 404 };
-      return rows.map(r => r.date_iso === date ? (updated = { ...r, first_name: firstName, meal }) : r);
+      return rows.map(r => r.date_iso === date ? (updated = { ...r, first_name: firstName, meal, allergy, serves }) : r);
     });
     if (result.error) return json(env, req, { error: result.error }, result.status || 400);
     return json(env, req, { ok: true, signup: updated });
@@ -352,7 +357,7 @@ async function reminders(env) {
     if (await env.PRIVATE_CONTACTS.get(key)) continue;
     const sent = await sendEmail(env, contact.email,
       `Reminder: MERGE meal this Sunday (${target})`,
-      `Hi ${row.first_name}, friendly reminder that you are providing the MERGE youth meal on ${target}. Meal for 15 people. Arrival / drop-off is 5:45 PM. No known allergies at this time.${row.meal ? `\nYou planned: ${row.meal}` : ''}\n\nThank you!\nThe Road Community Church`);
+      `Hi ${row.first_name}, friendly reminder that you are providing the MERGE youth meal on ${target}. Meal for ${row.serves || '15'} people. Arrival / drop-off is 5:45 PM. Allergies: ${row.allergy || 'No known allergies at this time'}.${row.meal ? `\nYou planned: ${row.meal}` : ''}\n\nThank you!\nThe Road Community Church`);
     if (sent) await env.PRIVATE_CONTACTS.put(key, 'sent', { expirationTtl: 60 * 60 * 24 * 14 });
   }
 }
