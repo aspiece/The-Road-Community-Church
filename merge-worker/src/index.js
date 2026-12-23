@@ -242,20 +242,46 @@ async function handleSwap(env, req, body) {
   return json(env, req, { ok: true, date: newDate, manage_url: manageLink(env, newDate, body.token) });
 }
 
-// Admin: passcode verified server-side only. Set secret ADMIN_PASSCODE in
-// Cloudflare (Worker > Settings > Variables and secrets). Never put it in code.
+// Admin: passcode verified server-side only. Initial passcode is secret
+// ADMIN_PASSCODE in Cloudflare; after an in-page update, a salted PBKDF2
+// hash in KV (admin-passcode) takes precedence. Never log/store plaintext.
+const ADMIN_KV_KEY = 'admin-passcode';
+const b64 = bytes => btoa(String.fromCharCode(...bytes));
+const unb64 = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+async function passcodeHash(passcode, salt, iterations) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(passcode), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
+  return new Uint8Array(bits);
+}
+function constantTimeEqual(a, b) {
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] || 0) ^ (b[i] || 0);
+  return diff === 0;
+}
+async function verifyAdminPasscode(env, given) {
+  if (!given) return false;
+  const stored = env.PRIVATE_CONTACTS ? await env.PRIVATE_CONTACTS.get(ADMIN_KV_KEY) : null;
+  if (stored) {
+    try {
+      const rec = JSON.parse(stored);
+      const hash = await passcodeHash(given, unb64(rec.salt), rec.iterations || 100000);
+      return constantTimeEqual(hash, unb64(rec.hash));
+    } catch { return false; }
+  }
+  if (!env.ADMIN_PASSCODE) return null;
+  const [a, b] = await Promise.all([sha256hex(given), sha256hex(String(env.ADMIN_PASSCODE))]);
+  return constantTimeEqual(new TextEncoder().encode(a), new TextEncoder().encode(b));
+}
 async function adminAuth(env, req, body) {
-  const expected = env.ADMIN_PASSCODE;
-  if (!expected) return { error: 'Admin passcode is not set up yet.', status: 503 };
   const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
   const rlKey = 'admin-rl:' + await sha256hex(ip);
   let fails = 0;
   if (env.PRIVATE_CONTACTS) fails = parseInt(await env.PRIVATE_CONTACTS.get(rlKey) || '0', 10) || 0;
   if (fails >= 10) return { error: 'Too many tries. Wait 15 minutes.', status: 429 };
-  const given = String((req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '') || body.passcode || '');
-  const [a, b] = await Promise.all([sha256hex(given), sha256hex(String(expected))]);
-  let diff = 0; for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  if (!given || diff !== 0) {
+  const given = String(body.current_passcode || (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '') || body.passcode || '');
+  const valid = await verifyAdminPasscode(env, given);
+  if (valid === null) return { error: 'Admin passcode is not set up yet.', status: 503 };
+  if (!valid) {
     if (env.PRIVATE_CONTACTS) await env.PRIVATE_CONTACTS.put(rlKey, String(fails + 1), { expirationTtl: 900 });
     return { error: 'Passcode is not valid.', status: 403 };
   }
@@ -265,6 +291,17 @@ async function adminAuth(env, req, body) {
 async function handleAdmin(env, req, body, action) {
   const auth = await adminAuth(env, req, body);
   if (auth.error) return json(env, req, { error: auth.error }, auth.status);
+  if (action === 'change-passcode') {
+    if (!env.PRIVATE_CONTACTS) return json(env, req, { error: 'Passcode storage is not available.' }, 503);
+    const next = String(body.new_passcode || ''), confirm = String(body.confirm_passcode || '');
+    if (next.length < 8) return json(env, req, { error: 'New passcode must be at least 8 characters.' }, 400);
+    if (next !== confirm) return json(env, req, { error: 'New passcodes do not match.' }, 400);
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iterations = 100000;
+    const hash = await passcodeHash(next, salt, iterations);
+    await env.PRIVATE_CONTACTS.put(ADMIN_KV_KEY, JSON.stringify({ salt: b64(salt), hash: b64(hash), iterations, updated_at: new Date().toISOString() }));
+    return json(env, req, { ok: true, message: 'Passcode updated.' });
+  }
   if (action === 'list') { const { rows } = await readCSV(env); return json(env, req, { ok: true, signups: rows }); }
   const date = clean(body.date, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(env, req, { error: 'Pick a date.' }, 400);

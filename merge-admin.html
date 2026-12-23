@@ -4,6 +4,7 @@
 <button id="unlock">Unlock / refresh list</button><p id="msg" role="status"></p>
 <section><h2>Signups</h2><div id="list">Locked.</div></section>
 <section><h2>Add signup</h2><label>Date (Sunday)<input id="adate" type="date"></label><label>First name<input id="aname"></label><label>Meal (optional)<input id="ameal"></label><button id="add">Add signup</button></section>
+<section><h2>Update passcode</h2><label>Current passcode<input id="curpass" type="password" autocomplete="current-password"></label><label>New passcode (at least 8 characters)<input id="newpass" type="password" autocomplete="new-password"></label><label>Confirm new passcode<input id="confpass" type="password" autocomplete="new-password"></label><button id="changepass">Update passcode</button></section>
 <script>
 const API='https://merge-meal-signups.aspiece.workers.dev/api/admin/';
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,5 +16,6 @@ document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=async()=>{try{awai
 document.querySelectorAll('[data-clear]').forEach(b=>b.onclick=async()=>{if(!confirm('Clear signup for '+b.dataset.clear+'?'))return;try{await call('clear',{date:b.dataset.clear});$('msg').textContent='Cleared '+b.dataset.clear+'.';load()}catch(e){$('msg').textContent=e.message}});
 }catch(e){$('msg').textContent=e.message}}
 $('unlock').onclick=load;
+$('changepass').onclick=async()=>{try{if($('newpass').value.length<8)throw new Error('New passcode must be at least 8 characters.');if($('newpass').value!==$('confpass').value)throw new Error('New passcodes do not match.');await call('change-passcode',{current_passcode:$('curpass').value,new_passcode:$('newpass').value,confirm_passcode:$('confpass').value});$('pass').value=$('newpass').value;$('curpass').value=$('newpass').value=$('confpass').value='';$('msg').textContent='Passcode updated.'}catch(e){$('msg').textContent=e.message}};
 $('add').onclick=async()=>{try{await call('add',{date:$('adate').value,first_name:$('aname').value,meal:$('ameal').value});$('msg').textContent='Added.';load()}catch(e){$('msg').textContent=e.message}};
 </script></body></html>
