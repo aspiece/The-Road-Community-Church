@@ -242,23 +242,63 @@ async function handleSwap(env, req, body) {
   return json(env, req, { ok: true, date: newDate, manage_url: manageLink(env, newDate, body.token) });
 }
 
-async function handleAdminClear(env, req, body) {
-  const expected = env.ADMIN_SECRET || env.MANAGE_SECRET;
-  const given = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '') || body.admin_secret || '';
-  if (!expected || !given) return json(env, req, { error: 'Admin secret is not configured or was not provided.' }, 403);
-  const [a,b] = await Promise.all([sha256hex(String(given)), sha256hex(String(expected))]);
-  if (a !== b) return json(env, req, { error: 'Admin secret is not valid.' }, 403);
+// Admin: passcode verified server-side only. Set secret ADMIN_PASSCODE in
+// Cloudflare (Worker > Settings > Variables and secrets). Never put it in code.
+async function adminAuth(env, req, body) {
+  const expected = env.ADMIN_PASSCODE;
+  if (!expected) return { error: 'Admin passcode is not set up yet.', status: 503 };
+  const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
+  const rlKey = 'admin-rl:' + await sha256hex(ip);
+  let fails = 0;
+  if (env.PRIVATE_CONTACTS) fails = parseInt(await env.PRIVATE_CONTACTS.get(rlKey) || '0', 10) || 0;
+  if (fails >= 10) return { error: 'Too many tries. Wait 15 minutes.', status: 429 };
+  const given = String((req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '') || body.passcode || '');
+  const [a, b] = await Promise.all([sha256hex(given), sha256hex(String(expected))]);
+  let diff = 0; for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  if (!given || diff !== 0) {
+    if (env.PRIVATE_CONTACTS) await env.PRIVATE_CONTACTS.put(rlKey, String(fails + 1), { expirationTtl: 900 });
+    return { error: 'Passcode is not valid.', status: 403 };
+  }
+  if (env.PRIVATE_CONTACTS && fails) await env.PRIVATE_CONTACTS.delete(rlKey);
+  return { ok: true };
+}
+async function handleAdmin(env, req, body, action) {
+  const auth = await adminAuth(env, req, body);
+  if (auth.error) return json(env, req, { error: auth.error }, auth.status);
+  if (action === 'list') { const { rows } = await readCSV(env); return json(env, req, { ok: true, signups: rows }); }
   const date = clean(body.date, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(env, req, { error: 'Pick a date.' }, 400);
-  let cleared = null;
-  const result = await mutate(env, `MERGE meal signup cleared by admin: ${date}`, rows => {
-    cleared = rows.find(r => r.date_iso === date) || null;
-    if (!cleared) return { error: 'No signup found for that date.', status: 404 };
-    return rows.filter(r => r.date_iso !== date);
-  });
-  if (result.error) return json(env, req, { error: result.error }, result.status || 400);
-  if (env.PRIVATE_CONTACTS) await env.PRIVATE_CONTACTS.delete(`contact:${date}`);
-  return json(env, req, { ok: true, date, cleared_name: cleared.first_name });
+  if (action === 'clear') {
+    let cleared = null;
+    const result = await mutate(env, `MERGE meal signup cleared by admin: ${date}`, rows => {
+      cleared = rows.find(r => r.date_iso === date) || null;
+      if (!cleared) return { error: 'No signup found for that date.', status: 404 };
+      return rows.filter(r => r.date_iso !== date);
+    });
+    if (result.error) return json(env, req, { error: result.error }, result.status || 400);
+    if (env.PRIVATE_CONTACTS) await env.PRIVATE_CONTACTS.delete(`contact:${date}`);
+    return json(env, req, { ok: true, date, cleared_name: cleared.first_name });
+  }
+  const firstName = clean(body.first_name, 40), meal = clean(body.meal, 120);
+  if (!firstName) return json(env, req, { error: 'First name is required.' }, 400);
+  if (action === 'add') {
+    if (!validSunday(date)) return json(env, req, { error: 'Pick an upcoming Sunday.' }, 400);
+    const row = { date_iso: date, first_name: firstName, meal, allergy: 'No known allergies at this time', serves: '15', dropoff: '5:45 PM' };
+    const result = await mutate(env, `MERGE meal signup added by admin: ${date}`, rows =>
+      rows.some(r => r.date_iso === date) ? { error: 'That Sunday is already taken.', status: 409 } : [...rows, row]);
+    if (result.error) return json(env, req, { error: result.error }, result.status || 400);
+    return json(env, req, { ok: true, signup: row });
+  }
+  if (action === 'edit') {
+    let updated = null;
+    const result = await mutate(env, `MERGE meal signup edited by admin: ${date}`, rows => {
+      if (!rows.some(r => r.date_iso === date)) return { error: 'No signup found for that date.', status: 404 };
+      return rows.map(r => r.date_iso === date ? (updated = { ...r, first_name: firstName, meal }) : r);
+    });
+    if (result.error) return json(env, req, { error: result.error }, result.status || 400);
+    return json(env, req, { ok: true, signup: updated });
+  }
+  return json(env, req, { error: 'Not found' }, 404);
 }
 
 async function reminders(env) {
@@ -296,7 +336,7 @@ export default {
         if (url.pathname === '/api/claim') return handleClaim(env, request, body);
         if (url.pathname === '/api/cancel') return handleCancel(env, request, body);
         if (url.pathname === '/api/swap') return handleSwap(env, request, body);
-        if (url.pathname === '/api/admin/clear') return handleAdminClear(env, request, body);
+        if (url.pathname.startsWith('/api/admin/')) return handleAdmin(env, request, body, url.pathname.slice('/api/admin/'.length));
       }
       return json(env, request, { error: 'Not found' }, 404);
     } catch (err) {
