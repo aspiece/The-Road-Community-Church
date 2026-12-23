@@ -263,9 +263,20 @@
       const timer = setTimeout(() => controller.abort(), 15000);
       try {
         if (WORKER_ENDPOINT) {
-          const csvRes = await fetch(CSV_URL + '?v=' + Date.now(), { cache: 'no-store', signal: controller.signal });
-          if (!csvRes.ok) throw new Error('Signup request failed');
-          return parseSignupsCSV(await csvRes.text());
+          // Read through the Worker (GitHub API) so a just-claimed Sunday
+          // shows taken immediately; the GitHub Pages CSV lags minutes
+          // behind the Worker's commit. Fall back to the CSV if needed.
+          try {
+            const apiRes = await fetch(WORKER_ENDPOINT + '/api/signups', { cache: 'no-store', signal: controller.signal });
+            if (!apiRes.ok) throw new Error('Signup request failed');
+            const rows = await apiRes.json();
+            if (!Array.isArray(rows)) throw new Error('Unexpected signup data');
+            return rows;
+          } catch (apiError) {
+            const csvRes = await fetch(CSV_URL + '?v=' + Date.now(), { cache: 'no-store', signal: controller.signal });
+            if (!csvRes.ok) throw apiError;
+            return parseSignupsCSV(await csvRes.text());
+          }
         }
         const response = await fetch(url, {
           mode: 'cors',
@@ -317,6 +328,7 @@
       <div id="debug" class="meta"></div>
     </div>
 
+    <section class="panel" id="claim-success" hidden><h2>Thank you!</h2><p class="meta" id="claim-success-text" role="status"></p></section>
     <section id="hero" class="hero" hidden></section>
     <div class="filters" role="group" aria-label="Filter Sundays">
       <button type="button" data-filter="all" aria-pressed="true">All upcoming</button>
@@ -566,6 +578,7 @@ let allSignups=[]; let activeFilter='all';
         claimDate = btn.dataset.date;
         document.getElementById('claim-title').textContent = 'Sign up for ' + new Date(claimDate + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
         document.getElementById('claim-status').textContent = '';
+        document.getElementById('claim-submit').disabled = false;
         dialog.showModal();
       });
       document.getElementById('claim-close').addEventListener('click', () => dialog.close());
@@ -579,10 +592,21 @@ let allSignups=[]; let activeFilter='all';
           const res = await fetch(WORKER_ENDPOINT + '/api/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, date: claimDate }) });
           const out = await res.json();
           if (!res.ok) throw new Error(out.error || 'Signup failed');
-          status.innerHTML = 'Thank you! You are signed up.' + (out.emailed ? ' A confirmation email is on its way.' : '') + '<br>Save your private manage link to cancel or swap: <a href="' + out.manage_url + '">' + out.manage_url + '</a>';
-          showSignups();
-        } catch (err) { status.textContent = err.message; }
-        finally { submit.disabled = false; }
+          // Server confirmed the claim: mark the Sunday taken right away
+          // (don't wait on a refetch), close the popup, and keep the
+          // manage link visible in a banner on the page.
+          renderGrid([...allSignups.filter(r => r.date_iso !== claimDate),
+            { date_iso: claimDate, first_name: data.first_name || '', meal: data.meal || '',
+              allergy: 'No known allergies at this time', serves: '15', dropoff: '5:45 PM' }]);
+          dialog.close();
+          const banner = document.getElementById('claim-success');
+          document.getElementById('claim-success-text').innerHTML =
+            'You are signed up for ' + new Date(claimDate + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + '.' +
+            (out.emailed ? ' A confirmation email is on its way.' : '') +
+            '<br>Save your private manage link to cancel or swap: <a href="' + out.manage_url + '">' + out.manage_url + '</a>';
+          banner.hidden = false;
+          banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch (err) { status.textContent = err.message; submit.disabled = false; }
       });
       const params = new URLSearchParams(location.search);
       const manageDate = params.get('manage'), manageToken = params.get('token');
