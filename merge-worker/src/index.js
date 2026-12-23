@@ -171,7 +171,7 @@ async function handleClaim(env, req, body) {
 
   const row = {
     date_iso: date, first_name: firstName,
-    meal: clean(body.meal, 120), allergy: clean(body.allergy, 120),
+    meal: clean(body.meal, 120), allergy: 'No known allergies at this time',
     serves: '15', dropoff: '5:45 PM', // fixed: always 15 people, arrival 5:45 PM; meal is optional
   };
   const result = await mutate(env, `MERGE meal signup: ${date}`, rows => {
@@ -191,7 +191,7 @@ async function handleClaim(env, req, body) {
   }
   if (email) {
     emailed = await sendEmail(env, email, `MERGE meal signup confirmed: ${date}`,
-      `Thank you, ${firstName}! You are signed up to provide the MERGE youth meal on ${date}. Meal for 15 people. Arrival / drop-off is 5:45 PM.\n\nNeed to cancel or swap Sundays? Use your private manage link:\n${manageLink(env, date, token)}\n\nThe Road Community Church`);
+      `Thank you, ${firstName}! You are signed up to provide the MERGE youth meal on ${date}. Meal for 15 people. Arrival / drop-off is 5:45 PM. No known allergies at this time.\n\nNeed to cancel or swap Sundays? Use your private manage link:\n${manageLink(env, date, token)}\n\nThe Road Community Church`);
   }
   return json(env, req, {
     ok: true, date, emailed,
@@ -245,7 +245,7 @@ async function reminders(env) {
     if (await env.PRIVATE_CONTACTS.get(key)) continue;
     const sent = await sendEmail(env, contact.email,
       `Reminder: MERGE meal this Sunday (${target})`,
-      `Hi ${row.first_name}, friendly reminder that you are providing the MERGE youth meal on ${target}. Meal for 15 people. Arrival / drop-off is 5:45 PM.${row.meal ? `\nYou planned: ${row.meal}` : ''}\n\nThank you!\nThe Road Community Church`);
+      `Hi ${row.first_name}, friendly reminder that you are providing the MERGE youth meal on ${target}. Meal for 15 people. Arrival / drop-off is 5:45 PM. No known allergies at this time.${row.meal ? `\nYou planned: ${row.meal}` : ''}\n\nThank you!\nThe Road Community Church`);
     if (sent) await env.PRIVATE_CONTACTS.put(key, 'sent', { expirationTtl: 60 * 60 * 24 * 14 });
   }
 }
