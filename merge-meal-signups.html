@@ -602,7 +602,8 @@ let allSignups=[]; let activeFilter='all';
           const banner = document.getElementById('claim-success');
           document.getElementById('claim-success-text').innerHTML =
             'You are signed up for ' + new Date(claimDate + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + '.' +
-            (out.emailed ? ' A confirmation email is on its way.' : '') +
+            (out.emailed ? ' A confirmation email is on its way.'
+              : out.email_provided ? ' <strong>We could not send a confirmation email, so please save the manage link below.</strong>' : '') +
             '<br>Save your private manage link to cancel or swap: <a href="' + out.manage_url + '">' + out.manage_url + '</a>';
           banner.hidden = false;
           banner.scrollIntoView({ behavior: 'smooth', block: 'center' });

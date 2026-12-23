@@ -133,12 +133,23 @@ const emailConfigured = env => Boolean(emailKey(env) && env.FROM_EMAIL);
 
 async function sendEmail(env, to, subject, text) {
   if (!emailConfigured(env) || !to) return false;
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${emailKey(env)}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.FROM_EMAIL, to: [to], subject, text }),
-  });
-  return res.ok;
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${emailKey(env)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: env.FROM_EMAIL, to: [to], subject, text }),
+    });
+    if (!res.ok) {
+      // Never fail silently: log provider status/reason (no recipient/key)
+      // so Cloudflare logs show e.g. unverified-domain rejections.
+      const detail = (await res.text().catch(() => '')).slice(0, 300);
+      console.error(`Resend send failed: ${res.status} ${detail}`);
+    }
+    return res.ok;
+  } catch (err) {
+    console.error(`Resend send error: ${err && err.message}`);
+    return false;
+  }
 }
 
 function manageLink(env, date, token) {
@@ -194,7 +205,7 @@ async function handleClaim(env, req, body) {
       `Thank you, ${firstName}! You are signed up to provide the MERGE youth meal on ${date}. Meal for 15 people. Arrival / drop-off is 5:45 PM. No known allergies at this time.\n\nNeed to cancel or swap Sundays? Use your private manage link:\n${manageLink(env, date, token)}\n\nThe Road Community Church`);
   }
   return json(env, req, {
-    ok: true, date, emailed,
+    ok: true, date, emailed, email_provided: Boolean(email),
     // Shown once on screen; also emailed when email is configured.
     manage_url: manageLink(env, date, token),
     contact_stored: Boolean(env.PRIVATE_CONTACTS),
