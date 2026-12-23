@@ -16,12 +16,10 @@ ALLOWED_ORIGINS = "https://theroadcc.com,https://www.theroadcommunitychurch.com"
 SITE_URL = "https://theroadcc.com/merge-meal-signups.html"
 # FROM_EMAIL = "MERGE Meals <meals@theroadcc.com>"  # set after verifying domain in Resend
 
-# Private contacts (emails + hashed manage tokens). Create with:
-#   npx wrangler kv namespace create PRIVATE_CONTACTS
-# then paste the returned id below.
+# Private contacts (emails + hashed manage tokens).
 [[kv_namespaces]]
 binding = "PRIVATE_CONTACTS"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "c33d5cb7c99a42a682c091b0b4c88d8d"
 
 # Secrets (never commit these; set with `npx wrangler secret put NAME`):
 #   GITHUB_TOKEN      fine-grained PAT, only this repo, Contents: Read and write
