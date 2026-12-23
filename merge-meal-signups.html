@@ -211,6 +211,9 @@
     .badge{display:inline-block;padding:3px 9px;border-radius:999px;background:#fff3e0;color:#8a3408;font-size:12px;font-weight:800}
     .panel{background:#fff;border:1px solid var(--border);border-radius:12px;padding:18px;margin:22px 0}
     .thanks{display:flex;gap:10px;flex-wrap:wrap}.thanks span{background:var(--surface);padding:8px 12px;border-radius:999px}
+    dialog{border:1px solid var(--border);border-radius:12px;max-width:440px;width:calc(100% - 32px)}
+    dialog label{display:block;margin:12px 0;font-weight:700}
+    dialog input{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid var(--border);border-radius:8px;font:inherit}
     textarea{width:100%;min-height:110px;padding:12px;border:1px solid var(--border);border-radius:10px;font:inherit}
     @keyframes pulse {
       0% {
@@ -236,6 +239,21 @@
     });
 
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwm--s3Aa2t9gWW07J8bU4ACvU9bozMeA4C4iKV-XUyLvu2E-FSqA4THg-l1TtrFns6Wg/exec";
+    // Feature flag: set to the deployed Cloudflare Worker URL to switch off
+    // Apps Script/Sheet (see merge-worker/README.md). Empty = old flow.
+    const WORKER_ENDPOINT = "";
+    const CSV_URL = "data/merge-signups.csv";
+    function parseSignupsCSV(text){
+      const rows=[];let row=[],field='',q=false;const t=text.replace(/\r\n/g,'\n');
+      for(let i=0;i<t.length;i++){const c=t[i];
+        if(q){if(c==='"'){if(t[i+1]==='"'){field+='"';i++;}else q=false;}else field+=c;}
+        else if(c==='"')q=true;else if(c===','){row.push(field);field='';}
+        else if(c==='\n'){row.push(field);rows.push(row);row=[];field='';}else field+=c;}
+      if(field!==''||row.length){row.push(field);rows.push(row);}
+      const data=rows.filter(r=>r.some(v=>v!==''));
+      const head=data.shift()||[];
+      return data.map(r=>Object.fromEntries(head.map((h,i)=>[h.trim(),(r[i]||'').trim()])));
+    }
     async function loadSignups() {
       // This is a public read. Never send a visitor's Google session cookies,
       // including when Apps Script redirects to its content host.
@@ -244,6 +262,11 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15000);
       try {
+        if (WORKER_ENDPOINT) {
+          const csvRes = await fetch(CSV_URL + '?v=' + Date.now(), { cache: 'no-store', signal: controller.signal });
+          if (!csvRes.ok) throw new Error('Signup request failed');
+          return parseSignupsCSV(await csvRes.text());
+        }
         const response = await fetch(url, {
           mode: 'cors',
           credentials: 'omit',
@@ -320,6 +343,34 @@
 
     <section class="panel" id="thanks-panel" hidden><h2>Thank you</h2><p class="meta">Recent meal providers</p><div class="thanks" id="thanks"></div></section>
     <section class="panel" id="nudge-panel" hidden><h2>Share the need</h2><p class="meta">Open Sundays in the next 4 weeks. Copy and text or share this:</p><textarea id="nudge-text" readonly></textarea><div class="row"><button class="btn" type="button" id="copy-nudge">Copy message</button><button class="btn secondary" type="button" id="share-nudge">Share</button></div><p id="nudge-status" class="meta" role="status"></p></section>
+    <section class="panel" id="manage-panel" hidden>
+      <h2>Manage your signup</h2>
+      <p class="meta" id="manage-text"></p>
+      <div class="row">
+        <label class="meta">Swap to <input type="date" id="swap-date"></label>
+        <button class="btn secondary" type="button" id="swap-btn">Swap Sunday</button>
+        <button class="btn" type="button" id="cancel-btn">Cancel my signup</button>
+      </div>
+      <p class="meta" id="manage-status" role="status"></p>
+    </section>
+    <dialog id="claim-dialog" aria-labelledby="claim-title">
+      <form method="dialog" id="claim-form">
+        <h2 id="claim-title">Sign up</h2>
+        <p class="meta">Only your first name and meal details appear publicly. Your email stays private and is only used for confirmation and reminders.</p>
+        <label>First name <input name="first_name" required maxlength="40" autocomplete="given-name"></label>
+        <label>Email <input name="email" type="email" maxlength="120" autocomplete="email"></label>
+        <label>What are you bringing? <input name="meal" maxlength="120"></label>
+        <label>Allergy note <input name="allergy" maxlength="120"></label>
+        <label>Serves <input name="serves" maxlength="20" inputmode="numeric"></label>
+        <label>Drop-off time <input name="dropoff" maxlength="40" placeholder="5:45 PM"></label>
+        <input name="website" tabindex="-1" autocomplete="off" style="display:none" aria-hidden="true">
+        <p class="meta" id="claim-status" role="status"></p>
+        <div class="row">
+          <button class="btn" type="submit" id="claim-submit">Claim this Sunday</button>
+          <button class="btn secondary" type="button" id="claim-close">Close</button>
+        </div>
+      </form>
+    </dialog>
     <footer class="signup-footer">
       The Road Community Church • MERGE Youth Group
     </footer>
@@ -384,7 +435,7 @@
         <span class="pill pill-taken">TAKEN</span>
         <span class="meta">Taken by <strong data-who="${iso}">${escapeHTML(takenName || '')}</strong></span>
       </div>
-      ${isTaken ? '' : `<a class="btn signup-link" href="${SCRIPT_URL}?date=${encodeURIComponent(iso)}" aria-label="Sign up for ${nice}">Sign up</a>`}
+      ${isTaken ? '' : (WORKER_ENDPOINT ? `<button class="btn signup-btn" type="button" data-date="${iso}" aria-label="Sign up for ${nice}">Sign up</button>` : `<a class="btn signup-link" href="${SCRIPT_URL}?date=${encodeURIComponent(iso)}" aria-label="Sign up for ${nice}">Sign up</a>`)}
     </article>
   `;
     }
@@ -414,7 +465,7 @@ let allSignups=[]; let activeFilter='all';
       if(open.length){
         const d=open[0]; const target=new Date(d.iso+'T17:45:00');
         hero.hidden=false;
-        hero.innerHTML='<div class="badge">Next open Sunday</div><h2>'+escapeHTML(d.nice)+'</h2><div class="countdown" id="countdown"></div><p class="meta">Meal drop-off 5:45 PM unless you note another time when you sign up.</p><div class="row"><a class="btn signup-link" href="'+SCRIPT_URL+'?date='+encodeURIComponent(d.iso)+'">Claim this Sunday</a><button class="btn secondary" type="button" id="hero-share">Share</button></div>';
+        hero.innerHTML='<div class="badge">Next open Sunday</div><h2>'+escapeHTML(d.nice)+'</h2><div class="countdown" id="countdown"></div><p class="meta">Meal drop-off 5:45 PM unless you note another time when you sign up.</p><div class="row">'+(WORKER_ENDPOINT?'<button class="btn signup-btn" type="button" data-date="'+d.iso+'">Claim this Sunday</button>':'<a class="btn signup-link" href="'+SCRIPT_URL+'?date='+encodeURIComponent(d.iso)+'">Claim this Sunday</a>')+'<button class="btn secondary" type="button" id="hero-share">Share</button></div>';
         const tick=()=>{const ms=target-new Date(); const el=document.getElementById('countdown'); if(!el)return; if(ms<=0){el.textContent='Today';return;} const days=Math.floor(ms/86400000),hrs=Math.floor(ms%86400000/3600000),min=Math.floor(ms%3600000/60000); el.textContent=days+'d '+hrs+'h '+min+'m to go';};
         tick(); clearInterval(window.__mergeTick); window.__mergeTick=setInterval(tick,60000);
         document.getElementById('hero-share').onclick=()=>shareText('MERGE meal signup','Can you provide the MERGE youth meal on '+d.nice+'? Sign up here:',location.href.split('#')[0]);
@@ -502,6 +553,59 @@ let allSignups=[]; let activeFilter='all';
         }
       }, 1000);
     });
+    // Cloudflare Worker mode (only active when WORKER_ENDPOINT is set)
+    if (WORKER_ENDPOINT) {
+      const dialog = document.getElementById('claim-dialog');
+      const form = document.getElementById('claim-form');
+      let claimDate = '';
+      document.addEventListener('click', event => {
+        const btn = event.target.closest('button.signup-btn');
+        if (!btn) return;
+        claimDate = btn.dataset.date;
+        document.getElementById('claim-title').textContent = 'Sign up for ' + new Date(claimDate + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+        document.getElementById('claim-status').textContent = '';
+        dialog.showModal();
+      });
+      document.getElementById('claim-close').addEventListener('click', () => dialog.close());
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const status = document.getElementById('claim-status');
+        const submit = document.getElementById('claim-submit');
+        submit.disabled = true; status.textContent = 'Claiming…';
+        const data = Object.fromEntries(new FormData(form).entries());
+        try {
+          const res = await fetch(WORKER_ENDPOINT + '/api/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, date: claimDate }) });
+          const out = await res.json();
+          if (!res.ok) throw new Error(out.error || 'Signup failed');
+          status.innerHTML = 'Thank you! You are signed up.' + (out.emailed ? ' A confirmation email is on its way.' : '') + '<br>Save your private manage link to cancel or swap: <a href="' + out.manage_url + '">' + out.manage_url + '</a>';
+          showSignups();
+        } catch (err) { status.textContent = err.message; }
+        finally { submit.disabled = false; }
+      });
+      const params = new URLSearchParams(location.search);
+      const manageDate = params.get('manage'), manageToken = params.get('token');
+      if (manageDate && manageToken) {
+        const panel = document.getElementById('manage-panel');
+        panel.hidden = false;
+        document.getElementById('manage-text').textContent = 'You are signed up for ' + new Date(manageDate + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + '.';
+        const mStatus = document.getElementById('manage-status');
+        document.getElementById('cancel-btn').addEventListener('click', async () => {
+          if (!confirm('Cancel your meal signup for that Sunday?')) return;
+          const res = await fetch(WORKER_ENDPOINT + '/api/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: manageDate, token: manageToken }) });
+          const out = await res.json();
+          mStatus.textContent = res.ok ? 'Cancelled. Thank you for letting us know.' : (out.error || 'Cancel failed.');
+          if (res.ok) showSignups();
+        });
+        document.getElementById('swap-btn').addEventListener('click', async () => {
+          const newDate = document.getElementById('swap-date').value;
+          if (!newDate) { mStatus.textContent = 'Pick a Sunday to swap to.'; return; }
+          const res = await fetch(WORKER_ENDPOINT + '/api/swap', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: manageDate, new_date: newDate, token: manageToken }) });
+          const out = await res.json();
+          if (res.ok) { mStatus.innerHTML = 'Swapped. Your new manage link: <a href="' + out.manage_url + '">' + out.manage_url + '</a>'; showSignups(); }
+          else mStatus.textContent = out.error || 'Swap failed.';
+        });
+      }
+    }
     window.addEventListener('pageshow', event => {
       if (event.persisted) showSignups();
     });

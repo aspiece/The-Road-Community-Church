@@ -1,0 +1,30 @@
+name = "merge-meal-signups"
+main = "src/index.js"
+compatibility_date = "2026-12-23"
+workers_dev = true
+
+# Daily reminder check (3 days before + day before each Sunday meal).
+[triggers]
+crons = ["0 14 * * *"]
+
+[vars]
+GITHUB_OWNER = "aspiece"
+GITHUB_REPO = "The-Road-Community-Church"
+GITHUB_BRANCH = "master"
+CSV_PATH = "data/merge-signups.csv"
+ALLOWED_ORIGINS = "https://theroadcc.com,https://www.theroadcommunitychurch.com"
+SITE_URL = "https://theroadcc.com/merge-meal-signups.html"
+# FROM_EMAIL = "MERGE Meals <meals@theroadcc.com>"  # set after verifying domain in Resend
+
+# Private contacts (emails + hashed manage tokens). Create with:
+#   npx wrangler kv namespace create PRIVATE_CONTACTS
+# then paste the returned id below.
+[[kv_namespaces]]
+binding = "PRIVATE_CONTACTS"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# Secrets (never commit these; set with `npx wrangler secret put NAME`):
+#   GITHUB_TOKEN      fine-grained PAT, only this repo, Contents: Read and write
+#   MANAGE_SECRET     any long random string (pepper for manage-token hashes)
+#   EMAIL_API_KEY     optional Resend API key for confirmation + reminders
+#   TURNSTILE_SECRET  optional Cloudflare Turnstile secret

@@ -1,0 +1,1 @@
+{"devDependencies":{"wrangler":"^3.0.0"},"name":"merge-meal-signups-worker","private":true,"scripts":{"deploy":"wrangler deploy","dev":"wrangler dev","test":"node --test test/csv.test.js"},"type":"module"}
